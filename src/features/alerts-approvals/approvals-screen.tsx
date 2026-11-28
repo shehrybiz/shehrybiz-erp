@@ -7,8 +7,10 @@ import { useRegisterPageExport } from "@/features/printing/export-context";
 import {
   approveEmployee,
   listEmployeesByApproval,
+  listEmployeesByApprovalForExport,
   rejectEmployee,
 } from "@/features/employees/api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import type { Employee } from "@/features/employees/types";
 
 type Tab = "pending" | "approved" | "rejected";
@@ -25,6 +27,9 @@ export function ApprovalsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Employee | null>(null);
+  const [exportRows, setExportRows] = useState<Employee[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -43,8 +48,33 @@ export function ApprovalsScreen() {
   }, [tab, page, t.approvals.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listEmployeesByApprovalForExport(tab)
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, exportTick]);
 
   const emptyLabel =
     tab === "pending"
@@ -77,7 +107,7 @@ export function ApprovalsScreen() {
       { key: "joining", header: t.approvals.joining },
       { key: "reason", header: t.approvals.reason },
     ],
-    rows: rows.map((row) => ({
+    rows: exportRows.map((row) => ({
       code: row.employee_code,
       name: row.name_en,
       phone: row.phone,
@@ -115,6 +145,12 @@ export function ApprovalsScreen() {
           {error}
         </p>
       )}
+
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
@@ -194,6 +230,7 @@ export function ApprovalsScreen() {
           onClose={() => setSelected(null)}
           onDone={async () => {
             setSelected(null);
+            setExportTick((n) => n + 1);
             await load();
           }}
         />

@@ -37,7 +37,7 @@ export function StoreAddBill() {
   const [quickTaxId, setQuickTaxId] = useState("");
 
   const [billNumber, setBillNumber] = useState("");
-  const [billDate, setBillDate] = useState(() => formatRiyadhDate());
+  const [billDate, setBillDate] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<BillPaymentMethod>("Cash");
   const [excl, setExcl] = useState("");
   const [tax, setTax] = useState("");
@@ -56,6 +56,9 @@ export function StoreAddBill() {
 
   useEffect(() => {
     let active = true;
+    const dateId = window.setTimeout(() => {
+      if (active) setBillDate(formatRiyadhDate());
+    }, 0);
     getAssignedShop()
       .then((assigned) => {
         if (!active) return;
@@ -70,16 +73,19 @@ export function StoreAddBill() {
       });
     return () => {
       active = false;
+      window.clearTimeout(dateId);
       stopCamera();
     };
   }, [t.billing.loadError]);
 
+  const companyNeedle = companyQuery.trim();
+  const showHits = companyNeedle.length >= 1 ? hits : [];
+  const showDuplicateWarn =
+    Boolean(company?.id && billNumber.trim()) && duplicateWarn;
+
   useEffect(() => {
     const needle = companyQuery.trim();
-    if (needle.length < 1) {
-      setHits([]);
-      return;
-    }
+    if (needle.length < 1) return;
     let active = true;
     const handle = window.setTimeout(() => {
       setSearching(true);
@@ -101,10 +107,7 @@ export function StoreAddBill() {
   }, [companyQuery]);
 
   useEffect(() => {
-    if (!company?.id || !billNumber.trim()) {
-      setDuplicateWarn(false);
-      return;
-    }
+    if (!company?.id || !billNumber.trim()) return;
     let active = true;
     findDuplicateBillNumber(company.id, billNumber)
       .then((dup) => {
@@ -358,8 +361,11 @@ export function StoreAddBill() {
               <input
                 value={companyQuery}
                 onChange={(event) => {
-                  setCompanyQuery(event.target.value);
+                  const next = event.target.value;
+                  setCompanyQuery(next);
                   setCompany(null);
+                  setDuplicateWarn(false);
+                  if (!next.trim()) setHits([]);
                 }}
                 placeholder={t.billing.companySearchHint}
                 className={fieldClass}
@@ -371,9 +377,9 @@ export function StoreAddBill() {
               </p>
             )}
             {searching && <p className="text-xs text-slate-500">{t.common.loading}</p>}
-            {!company && hits.length > 0 && (
+            {!company && showHits.length > 0 && (
               <ul className="overflow-hidden rounded-xl border border-[var(--erp-border)]">
-                {hits.map((hit) => (
+                {showHits.map((hit) => (
                   <li key={hit.id}>
                     <button
                       type="button"
@@ -433,9 +439,16 @@ export function StoreAddBill() {
 
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.billing.billNumber}</span>
-              <input value={billNumber} onChange={(event) => setBillNumber(event.target.value)} className={fieldClass} />
+              <input
+                value={billNumber}
+                onChange={(event) => {
+                  setBillNumber(event.target.value);
+                  setDuplicateWarn(false);
+                }}
+                className={fieldClass}
+              />
             </label>
-            {duplicateWarn && (
+            {showDuplicateWarn && (
               <p className="text-sm text-amber-700">{t.billing.duplicateBill}</p>
             )}
 

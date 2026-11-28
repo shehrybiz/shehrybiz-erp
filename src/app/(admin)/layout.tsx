@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import {
   AdminSidebar,
@@ -25,19 +26,22 @@ const TITLE_BY_PATH: Record<string, keyof typeof import("@/i18n/en").default.adm
   "/settings": "settings",
 };
 
+function AdminTitleTopbar() {
+  const pathname = usePathname();
+  const { t } = useLanguage();
+  const match = Object.entries(TITLE_BY_PATH)
+    .sort(([a], [b]) => b.length - a.length)
+    .find(([path]) => pathname === path || pathname.startsWith(`${path}/`));
+  const key = match?.[1] ?? "dashboard";
+  return <AdminTopbar title={t.admin.menu[key]} />;
+}
+
 export default function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
-  const { t } = useLanguage();
   const dark = useAppThemeDark();
-  const match = Object.entries(TITLE_BY_PATH)
-    .sort(([a], [b]) => b.length - a.length)
-    .find(([path]) => pathname === path || pathname.startsWith(`${path}/`));
-  const key = match?.[1] ?? "dashboard";
-  const title = t.admin.menu[key];
 
   return (
     <PageExportProvider>
@@ -48,9 +52,13 @@ export default function AdminLayout({
             dark ? "dark bg-[#0A1624] text-slate-100" : "bg-[#F8FAFC] text-slate-900",
           )}
         >
-          <AdminSidebar />
+          <Suspense fallback={null}>
+            <AdminSidebar />
+          </Suspense>
           <div className="flex min-w-0 flex-1 flex-col">
-            <AdminTopbar title={title} />
+            <Suspense fallback={<AdminTopbar title="" />}>
+              <AdminTitleTopbar />
+            </Suspense>
             <main className="admin-print-root flex-1 p-4 md:p-6">{children}</main>
           </div>
         </div>

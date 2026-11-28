@@ -135,7 +135,10 @@ export function useRegisterPageExport(
 ) {
   const { register, unregister } = usePageExport();
   const getTableRef = useRef(getTable);
-  getTableRef.current = getTable;
+
+  useEffect(() => {
+    getTableRef.current = getTable;
+  });
 
   useEffect(() => {
     register({

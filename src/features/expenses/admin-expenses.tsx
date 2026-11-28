@@ -6,7 +6,8 @@ import { ListPager } from "@/components/list-pager";
 import { PrivateR2Image } from "@/components/media/private-r2-image";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
-import { deleteExpense, listExpenses, listShops } from "./api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import { deleteExpense, listExpenses, listExpensesForExport, listShops } from "./api";
 import { money } from "./calc";
 import { ExpenseFormDialog } from "./expense-form-dialog";
 import { categoryLabel, methodLabel } from "./labels";
@@ -28,6 +29,9 @@ export function AdminExpenses() {
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportRows, setExportRows] = useState<Expense[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -74,8 +78,38 @@ export function AdminExpenses() {
   }, [storeFilter, fromDate, toDate, page, query, t.expenses.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listExpensesForExport({
+      storeId: storeFilter || undefined,
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+      q: query,
+    })
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [storeFilter, fromDate, toDate, query, exportTick]);
 
   const hasFilters = Boolean(
     query.trim() || storeFilter || fromDate || toDate,
@@ -92,7 +126,7 @@ export function AdminExpenses() {
       { key: "amount", header: t.expenses.amount },
       { key: "notes", header: t.expenses.notes },
     ],
-    rows: expenses.map((row) => ({
+    rows: exportRows.map((row) => ({
       date: row.expense_date,
       shop: row.store?.name_en ?? "",
       category: categoryLabel(row.category, t.expenses),
@@ -108,6 +142,7 @@ export function AdminExpenses() {
     try {
       await deleteExpense(deleteTarget.id);
       setDeleteTarget(null);
+      setExportTick((n) => n + 1);
       void load();
     } catch {
       setError(t.expenses.archiveError);
@@ -184,6 +219,12 @@ export function AdminExpenses() {
           {error}
         </p>
       )}
+
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
@@ -278,6 +319,7 @@ export function AdminExpenses() {
           onClose={() => setEditor(null)}
           onSaved={() => {
             setEditor(null);
+            setExportTick((n) => n + 1);
             void load();
           }}
         />

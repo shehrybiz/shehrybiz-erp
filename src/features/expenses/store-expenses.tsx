@@ -70,7 +70,14 @@ export function StoreExpenses() {
   }, [shop, page, t.expenses.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
 
   const shopName = shop

@@ -60,7 +60,14 @@ export function AuditPanel() {
   }, [applied, t.settings.auditLoadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
 
   useRegisterPageExport(() => ({

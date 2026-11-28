@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/client";
 import {
+  EXPORT_LIST_CAP,
   normalizeListPage,
   orIlikeColumns,
   sliceListPage,
+  type ListExportResult,
   type ListPageParams,
   type ListPageResult,
 } from "@/lib/list-page";
@@ -188,6 +190,33 @@ export async function listTaxCompanies(
   return sliceListPage(mapped, page, pageSize);
 }
 
+export async function listTaxCompaniesForExport(
+  filters: Omit<TaxCompanyListFilters, "page" | "pageSize"> = {},
+): Promise<ListExportResult<TaxCompany>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  let query = supabase
+    .from("tax_companies")
+    .select(companyColumns)
+    .is("deleted_at", null)
+    .order("company_code", { ascending: true })
+    .range(0, cap);
+  const needle = filters.q?.trim();
+  if (needle) {
+    query = query.or(
+      orIlikeColumns(
+        ["company_code", "name_en", "name_ar", "tax_id", "phone", "email"],
+        needle,
+      ),
+    );
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asCompany(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
+}
+
 export async function saveTaxCompany(input: TaxCompanyInput, id?: string): Promise<TaxCompany> {
   const supabase = createClient();
   const payload = {
@@ -278,6 +307,26 @@ export async function listBills(
   if (error) throw error;
   const mapped = (data ?? []).map((row) => asBill(row as Record<string, unknown>));
   return sliceListPage(mapped, page, pageSize);
+}
+
+export async function listBillsForExport(
+  filters: Omit<BillListFilters, "page" | "pageSize"> = {},
+): Promise<ListExportResult<Bill>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  let query = supabase
+    .from("bills")
+    .select(billColumns)
+    .order("bill_date", { ascending: false })
+    .range(0, cap);
+  if (filters.storeId) query = query.eq("store_id", filters.storeId);
+  if (filters.fromDate) query = query.gte("bill_date", filters.fromDate);
+  if (filters.toDate) query = query.lte("bill_date", filters.toDate);
+  const { data, error } = await query;
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asBill(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
 }
 
 export async function findDuplicateBillNumber(

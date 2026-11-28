@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/client";
 import {
+  EXPORT_LIST_CAP,
   normalizeListPage,
   orIlikeColumns,
   sliceListPage,
+  type ListExportResult,
   type ListPageParams,
   type ListPageResult,
 } from "@/lib/list-page";
@@ -129,6 +131,34 @@ export async function listExpenses(
   if (error) throw error;
   const mapped = (data ?? []).map((row) => asExpense(row as Record<string, unknown>));
   return sliceListPage(mapped, page, pageSize);
+}
+
+export async function listExpensesForExport(
+  filters: Omit<ExpenseListFilters, "page" | "pageSize"> = {},
+): Promise<ListExportResult<Expense>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  let query = supabase
+    .from("expenses")
+    .select(columns)
+    .is("deleted_at", null)
+    .order("expense_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .range(0, cap);
+
+  if (filters.storeId) query = query.eq("store_id", filters.storeId);
+  if (filters.fromDate) query = query.gte("expense_date", filters.fromDate);
+  if (filters.toDate) query = query.lte("expense_date", filters.toDate);
+  const needle = filters.q?.trim();
+  if (needle) {
+    query = query.or(orIlikeColumns(["notes", "category", "payment_method"], needle));
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asExpense(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
 }
 
 export async function saveExpense(input: ExpenseInput, id?: string): Promise<Expense> {

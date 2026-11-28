@@ -5,7 +5,8 @@ import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
-import { listShopOptions, listStakeholders } from "./api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import { listShopOptions, listStakeholders, listStakeholdersForExport } from "./api";
 import { LedgerPanel } from "./ledger-panel";
 import { StakeholderArchiveDialog, StakeholderFormDialog } from "./stakeholder-dialogs";
 import type { ShopOption, Stakeholder } from "./types";
@@ -23,6 +24,9 @@ export function StakeholdersScreen() {
   const [editor, setEditor] = useState<Stakeholder | "new" | null>(null);
   const [archive, setArchive] = useState<Stakeholder | null>(null);
   const [ledger, setLedger] = useState<Stakeholder | null>(null);
+  const [exportRows, setExportRows] = useState<Stakeholder[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -63,8 +67,33 @@ export function StakeholdersScreen() {
   }, [page, query, t.stakeholders.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listStakeholdersForExport({ q: query })
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [query, exportTick]);
 
   const shopMap = useMemo(() => {
     const map = new Map<string, ShopOption>();
@@ -84,7 +113,7 @@ export function StakeholdersScreen() {
       { key: "email", header: t.stakeholders.email },
       { key: "shops", header: t.stakeholders.stores },
     ],
-    rows: rows.map((row) => ({
+    rows: exportRows.map((row) => ({
       name: row.name_en,
       role: row.role ?? "",
       phone: row.contact_phone ?? "",
@@ -132,6 +161,12 @@ export function StakeholdersScreen() {
           {error}
         </p>
       )}
+
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
@@ -216,6 +251,7 @@ export function StakeholdersScreen() {
           onClose={() => setEditor(null)}
           onSaved={() => {
             setEditor(null);
+            setExportTick((n) => n + 1);
             void load();
           }}
         />
@@ -227,6 +263,7 @@ export function StakeholdersScreen() {
           onClose={() => setArchive(null)}
           onArchived={(_id) => {
             setArchive(null);
+            setExportTick((n) => n + 1);
             void load();
           }}
         />

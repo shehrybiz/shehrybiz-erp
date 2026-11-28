@@ -79,7 +79,14 @@ export function EmployeesScreen() {
   }, [page, query, statusFilter, storeFilter, t.employees.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
 
   useEffect(() => {

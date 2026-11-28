@@ -1,14 +1,9 @@
 import { computeVatReturn } from "@/lib/vat-return";
+import { money, round2 } from "@/lib/money";
 import type { BillPaymentMethod, BillPaymentStatus, VatQuarter } from "./types";
 import { taxFromExcl, totalFromExcl } from "./zatca";
 
-export function money(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
-
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export { money, round2 };
 
 export function defaultStatusForMethod(method: BillPaymentMethod): BillPaymentStatus {
   return method === "Credit" ? "unpaid" : "paid";

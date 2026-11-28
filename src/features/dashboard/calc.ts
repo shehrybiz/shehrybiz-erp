@@ -1,6 +1,7 @@
 import { riyadhToday } from "@/lib/expiry";
+import { money, round2 } from "@/lib/money";
 import { formatRiyadhDate } from "@/lib/riyadh-date";
-import { computeVatReturn, round2 } from "@/lib/vat-return";
+import { computeVatReturn } from "@/lib/vat-return";
 import type {
   DashboardPeriodPreset,
   DashboardSummary,
@@ -9,11 +10,7 @@ import type {
   VatBreakdown,
 } from "./types";
 
-export function money(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
-
-export { round2 };
+export { money, round2 };
 
 export function emptySales(): SalesTotals {
   return { gross: 0, commission: 0, commissionVat: 0, net: 0 };

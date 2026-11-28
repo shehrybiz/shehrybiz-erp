@@ -41,26 +41,31 @@ export function AdminReconPanel() {
   }, [t.cashHandover.loadError]);
 
   useEffect(() => {
-    if (!storeId || !date) {
-      setRecon(null);
-      return;
-    }
+    if (!storeId || !date) return;
     let active = true;
-    setError(null);
-    getCashRecon(storeId, date)
-      .then((summary) => {
-        if (active) setRecon(summary);
-      })
-      .catch(() => {
-        if (active) {
-          setRecon(null);
-          setError(t.cashHandover.loadError);
-        }
-      });
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      setError(null);
+      getCashRecon(storeId, date)
+        .then((summary) => {
+          if (active) setRecon(summary);
+        })
+        .catch(() => {
+          if (active) {
+            setRecon(null);
+            setError(t.cashHandover.loadError);
+          }
+        });
+    }, 0);
     return () => {
+      cancelled = true;
       active = false;
+      window.clearTimeout(id);
     };
   }, [date, storeId, t.cashHandover.loadError]);
+
+  const displayRecon = storeId && date ? recon : null;
 
   async function onToggleVerified(id: string, next: boolean) {
     setVerifyError(null);
@@ -140,25 +145,25 @@ export function AdminReconPanel() {
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </p>
-      ) : !recon ? (
+      ) : !displayRecon ? (
         <p className="text-sm text-slate-500">{t.cashHandover.reconAllShops}</p>
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label={t.cashHandover.opening} value={recon.openingBalance} />
-            <Metric label={t.cashHandover.cashSales} value={recon.cashSales} />
-            <Metric label={t.cashHandover.cashExpenses} value={recon.cashExpenses} />
-            <Metric label={t.cashHandover.cashAdvances} value={recon.cashAdvances} />
-            <Metric label={t.cashHandover.cashBills} value={recon.cashBills} />
-            <Metric label={t.cashHandover.expected} value={recon.expected} emphasize />
-            <Metric label={t.cashHandover.handed} value={recon.handedOver} emphasize />
+            <Metric label={t.cashHandover.opening} value={displayRecon.openingBalance} />
+            <Metric label={t.cashHandover.cashSales} value={displayRecon.cashSales} />
+            <Metric label={t.cashHandover.cashExpenses} value={displayRecon.cashExpenses} />
+            <Metric label={t.cashHandover.cashAdvances} value={displayRecon.cashAdvances} />
+            <Metric label={t.cashHandover.cashBills} value={displayRecon.cashBills} />
+            <Metric label={t.cashHandover.expected} value={displayRecon.expected} emphasize />
+            <Metric label={t.cashHandover.handed} value={displayRecon.handedOver} emphasize />
             <div className="rounded-xl border border-[var(--erp-border)] bg-[var(--erp-canvas)] px-3 py-3">
               <p className="text-xs text-slate-500">{t.cashHandover.variance}</p>
-              <p className={`mt-1 text-base font-semibold tabular-nums ${varianceClass(recon.variance)}`}>
-                {money(Math.abs(recon.variance))}
+              <p className={`mt-1 text-base font-semibold tabular-nums ${varianceClass(displayRecon.variance)}`}>
+                {money(Math.abs(displayRecon.variance))}
               </p>
-              <p className={`text-xs font-medium ${varianceClass(recon.variance)}`}>
-                {varianceLabel(recon.variance)}
+              <p className={`text-xs font-medium ${varianceClass(displayRecon.variance)}`}>
+                {varianceLabel(displayRecon.variance)}
               </p>
             </div>
           </div>
@@ -172,11 +177,11 @@ export function AdminReconPanel() {
             </p>
           )}
 
-          {recon.handovers.length === 0 ? (
+          {displayRecon.handovers.length === 0 ? (
             <p className="text-sm text-slate-500">{t.cashHandover.emptyHandovers}</p>
           ) : (
             <div className="grid gap-3">
-              {recon.handovers.map((row) => (
+              {displayRecon.handovers.map((row) => (
                 <div
                   key={row.id}
                   className="flex flex-col gap-3 rounded-xl border border-[var(--erp-border)] bg-[var(--erp-canvas)] p-3 sm:flex-row sm:items-center sm:justify-between"

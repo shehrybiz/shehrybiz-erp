@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
-import { listShopsForUsers, listUsers } from "./api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import { listShopsForUsers, listUsers, listUsersForExport } from "./api";
 import { UserArchiveDialog, UserFormDialog } from "./user-dialogs";
 import type { AppUser, SettingsShopRef } from "./types";
 
@@ -17,6 +18,9 @@ export function UsersScreen() {
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<AppUser | "new" | null>(null);
   const [archive, setArchive] = useState<AppUser | null>(null);
+  const [exportRows, setExportRows] = useState<AppUser[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +41,24 @@ export function UsersScreen() {
     };
   }, [t.settings.loadError]);
 
+  useEffect(() => {
+    let active = true;
+    listUsersForExport()
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [exportTick]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return users;
@@ -46,6 +68,16 @@ export function UsersScreen() {
         .some((value) => value!.toLowerCase().includes(needle)),
     );
   }, [query, users]);
+
+  const exportVisible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return exportRows;
+    return exportRows.filter((user) =>
+      [user.full_name, user.email, user.role, user.store?.name_en, user.store?.name_ar, user.store?.store_code]
+        .filter(Boolean)
+        .some((value) => value!.toLowerCase().includes(needle)),
+    );
+  }, [exportRows, query]);
 
   useRegisterPageExport(() => ({
     title: t.settings.title,
@@ -57,7 +89,7 @@ export function UsersScreen() {
       { key: "shop", header: t.settings.shop },
       { key: "active", header: t.settings.active },
     ],
-    rows: visible.map((user) => ({
+    rows: exportVisible.map((user) => ({
       name: user.full_name ?? "",
       email: user.email,
       role: user.role === "admin" ? t.settings.roleAdmin : t.settings.roleStore,
@@ -96,6 +128,12 @@ export function UsersScreen() {
           {error}
         </p>
       )}
+
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
@@ -166,6 +204,7 @@ export function UsersScreen() {
               );
             });
             setEditor(null);
+            setExportTick((n) => n + 1);
           }}
         />
       )}
@@ -177,6 +216,7 @@ export function UsersScreen() {
           onArchived={(id) => {
             setUsers((current) => current.filter((row) => row.id !== id));
             setArchive(null);
+            setExportTick((n) => n + 1);
           }}
         />
       )}

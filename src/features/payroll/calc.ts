@@ -1,12 +1,7 @@
-﻿import { formatRiyadhDate } from "@/lib/riyadh-date";
+﻿import { money, parseMoney, round2 } from "@/lib/money";
+import { formatRiyadhDate } from "@/lib/riyadh-date";
 
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-export function money(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
+export { money, parseMoney, round2 };
 
 export function riyadhToday(now = new Date()): string {
   return formatRiyadhDate(now);
@@ -57,13 +52,6 @@ export function netPay(base: number, bonus: number, advances: number, deductions
 export function excelText(value: string): string {
   if (!value) return "";
   return `\t${value}`;
-}
-
-export function parseMoney(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return 0;
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-  return round2(Number(trimmed));
 }
 
 export function csvEscape(value: string): string {

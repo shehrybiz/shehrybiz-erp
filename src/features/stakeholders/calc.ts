@@ -1,12 +1,8 @@
+import { money, round2 } from "@/lib/money";
 import type { StakeholderTxn, TxnType } from "./types";
 
-export function money(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
-
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export { money, round2 };
+export { formatRiyadhDate as todayIso } from "@/lib/riyadh-date";
 
 function isCredit(type: TxnType): boolean {
   return type === "Capital" || type === "Investment";
@@ -21,5 +17,3 @@ export function ledgerBalance(txns: StakeholderTxn[]): number {
     }, 0),
   );
 }
-
-export { formatRiyadhDate as todayIso } from "@/lib/riyadh-date";

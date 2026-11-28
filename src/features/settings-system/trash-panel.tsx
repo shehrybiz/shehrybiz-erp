@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
+import { TRASH_LIST_CAP } from "@/lib/list-page";
 import { listTrashItems, restoreTrashItem } from "./governance-api";
 import type { TrashItem } from "./types";
 
@@ -29,7 +30,14 @@ export function TrashPanel() {
   }, [t.settings.trashLoadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
 
   useRegisterPageExport(() => ({
@@ -104,6 +112,13 @@ export function TrashPanel() {
       {message ? (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
           {message}
+        </p>
+      ) : null}
+
+      {items.length >= TRASH_LIST_CAP ? (
+        <p className="text-sm text-amber-700">
+          {/* API hard-caps at 50; at exact cap we may have truncated silently. */}
+          {t.common.exportTruncated.replace("{n}", String(TRASH_LIST_CAP))}
         </p>
       ) : null}
 

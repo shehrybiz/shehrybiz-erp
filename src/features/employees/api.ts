@@ -355,6 +355,37 @@ export async function listEmployeesByApproval(
   return sliceListPage(mapped, page, pageSize);
 }
 
+export async function listEmployeesByApprovalForExport(
+  status: "pending" | "approved" | "rejected",
+  filters: Omit<ApprovalListFilters, "page" | "pageSize"> = {},
+): Promise<ListExportResult<Employee>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  let query = supabase
+    .from("employees")
+    .select(columns)
+    .eq("approval_status", status)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .range(0, cap);
+
+  const needle = filters.q?.trim();
+  if (needle) {
+    query = query.or(
+      orIlikeColumns(
+        ["name_en", "name_ar", "employee_code", "phone", "email", "job_position"],
+        needle,
+      ),
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asEmployee(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
+}
+
 export async function approveEmployee(
   id: string,
   baseSalary: number,

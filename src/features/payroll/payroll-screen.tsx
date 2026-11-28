@@ -14,9 +14,7 @@ import {
   money,
   netPay,
   parseMoney,
-  previousPeriod,
   round2,
-  riyadhToday,
 } from "./calc";
 import {
   buildSalarySlipWhatsAppText,
@@ -87,10 +85,15 @@ function mudadIncomplete(rows: EditorRow[]): number {
   return rows.filter((row) => !row.bankCode?.trim() || !row.iban?.trim()).length;
 }
 
-export function PayrollScreen() {
+type PayrollScreenProps = {
+  initialYear: string;
+  initialMonth: string;
+};
+
+export function PayrollScreen({ initialYear, initialMonth }: PayrollScreenProps) {
   const { t, dir } = useLanguage();
-  const [year, setYear] = useState("");
-  const [month, setMonth] = useState("");
+  const [year, setYear] = useState(initialYear);
+  const [month, setMonth] = useState(initialMonth);
   const [rows, setRows] = useState<EditorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -106,17 +109,8 @@ export function PayrollScreen() {
   const periodReady = Number.isInteger(periodYear) && periodYear >= 2000 && periodMonth >= 1 && periodMonth <= 12;
 
   useEffect(() => {
-    const period = previousPeriod(riyadhToday());
-    setYear(String(period.year));
-    setMonth(String(period.month));
-  }, []);
-
-  useEffect(() => {
     if (!periodReady) return;
     let active = true;
-    setLoading(true);
-    setError(null);
-    setSaved(false);
     listSavedPayroll(periodYear, periodMonth)
       .then((list) => {
         if (active) setRows(list.map(toEditor));
@@ -131,6 +125,14 @@ export function PayrollScreen() {
       active = false;
     };
   }, [periodMonth, periodReady, periodYear, t.payroll.loadError]);
+
+  function beginPeriodChange(nextYear: string, nextMonth: string) {
+    setLoading(true);
+    setError(null);
+    setSaved(false);
+    setYear(nextYear);
+    setMonth(nextMonth);
+  }
 
   function patch(employeeId: string, field: "base" | "bonus" | "advances" | "deductions", value: string) {
     setSaved(false);
@@ -450,13 +452,20 @@ export function PayrollScreen() {
           <input
             inputMode="numeric"
             value={year}
-            onChange={(event) => setYear(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            onChange={(event) => {
+              const next = event.target.value.replace(/\D/g, "").slice(0, 4);
+              beginPeriodChange(next, month);
+            }}
             className={`${fieldClass} tabular-nums`}
           />
         </label>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-slate-700">{t.payroll.month}</span>
-          <select value={month} onChange={(event) => setMonth(event.target.value)} className={fieldClass}>
+          <select
+            value={month}
+            onChange={(event) => beginPeriodChange(year, event.target.value)}
+            className={fieldClass}
+          >
             {MONTH_KEYS.map((key, index) => (
               <option key={key} value={String(index + 1)}>
                 {t.payroll[key]}

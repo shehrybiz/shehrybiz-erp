@@ -1,10 +1,23 @@
-"use client";
-
-import { useParams } from "next/navigation";
+import { Suspense } from "react";
 import { ShopDetails } from "@/features/shops/shop-details";
 
-export default function ShopDetailsPage() {
-  const params = useParams<{ id: string }>();
-  const id = Array.isArray(params.id) ? params.id[0] : params.id;
+async function ShopDetailsBody({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
   return <ShopDetails id={id} />;
+}
+
+export default function ShopDetailsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-500">…</p>}>
+      <ShopDetailsBody params={params} />
+    </Suspense>
+  );
 }

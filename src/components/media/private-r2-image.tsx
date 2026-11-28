@@ -20,20 +20,26 @@ export function PrivateR2Image({
 
   useEffect(() => {
     let active = true;
-    setUrl(null);
-    setFailed(false);
-    if (!objectKey) return;
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      setUrl(null);
+      setFailed(false);
+      if (!objectKey) return;
 
-    fetchViewUrl(objectKey)
-      .then((viewUrl) => {
-        if (active) setUrl(viewUrl);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+      fetchViewUrl(objectKey)
+        .then((viewUrl) => {
+          if (active) setUrl(viewUrl);
+        })
+        .catch(() => {
+          if (active) setFailed(true);
+        });
+    }, 0);
 
     return () => {
+      cancelled = true;
       active = false;
+      window.clearTimeout(id);
     };
   }, [objectKey]);
 

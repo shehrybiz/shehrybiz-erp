@@ -4,7 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminReconPanel } from "@/features/cash-handover/admin-recon-panel";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
-import { currentSaleDate, getSale, listPaymentMethods, listSales, listShops, saveDay } from "./api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import {
+  currentSaleDate,
+  getSale,
+  listPaymentMethods,
+  listSales,
+  listSalesForExport,
+  listShops,
+  saveDay,
+} from "./api";
 import { money } from "./calc";
 import { SalesEntry, amountsFromSale, parseAmounts } from "./sales-entry";
 import type { DailySale, PaymentMethod, ShopRef } from "./types";
@@ -18,6 +27,9 @@ export function AdminSales() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<DailySale | "new" | null>(null);
+  const [exportRows, setExportRows] = useState<DailySale[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -39,6 +51,24 @@ export function AdminSales() {
     };
   }, [t.sales.loadError]);
 
+  useEffect(() => {
+    let active = true;
+    listSalesForExport()
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [exportTick]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return sales;
@@ -49,6 +79,17 @@ export function AdminSales() {
         .some((value) => value!.toLowerCase().includes(needle));
     });
   }, [query, sales]);
+
+  const exportVisible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return exportRows;
+    return exportRows.filter((sale) => {
+      const shop = sale.store;
+      return [shop?.name_en, shop?.name_ar, shop?.store_code, sale.sale_date]
+        .filter(Boolean)
+        .some((value) => value!.toLowerCase().includes(needle));
+    });
+  }, [exportRows, query]);
 
   useRegisterPageExport(() => ({
     title: t.admin.menu.sales,
@@ -62,7 +103,7 @@ export function AdminSales() {
       { key: "net", header: t.sales.net },
       { key: "status", header: t.sales.status },
     ],
-    rows: visible.map((sale) => ({
+    rows: exportVisible.map((sale) => ({
       date: sale.sale_date,
       shop: sale.store?.name_en ?? "",
       gross: money(sale.total_gross),
@@ -96,6 +137,11 @@ export function AdminSales() {
           {error}
         </p>
       )}
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
       ) : visible.length === 0 ? (
@@ -146,6 +192,7 @@ export function AdminSales() {
               next.unshift(saved);
               return next.sort((a, b) => b.sale_date.localeCompare(a.sale_date));
             });
+            setExportTick((n) => n + 1);
             setEditor(null);
           }}
         />

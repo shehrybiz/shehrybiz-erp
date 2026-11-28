@@ -1,8 +1,6 @@
-/** Shared ZATCA-style VAT return math (Billing + Dashboard). */
+import { round2 } from "@/lib/money";
 
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export { round2 };
 
 export type VatReturnInput = {
   grossSales: number;

@@ -1,12 +1,7 @@
+import { money, round2 } from "@/lib/money";
 import type { CashReconParts } from "./types";
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-export function money(value: number): string {
-  return (Number.isFinite(value) ? value : 0).toFixed(2);
-}
+export { money, round2 };
 
 /** Expected cash in hand: opening carried from prior days, plus today's cash in, minus cash out. */
 export function expectedCash(parts: CashReconParts): number {

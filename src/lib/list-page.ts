@@ -3,11 +3,22 @@
 export const DEFAULT_LIST_PAGE_SIZE = 24;
 /** Soft cap for Print/PDF/Excel full-match export. */
 export const EXPORT_LIST_CAP = 2000;
+/** Hard cap for Settings → Trash list/export. */
+export const TRASH_LIST_CAP = 50;
 
 export type ListExportResult<T> = {
   rows: T[];
   truncated: boolean;
 };
+
+/** Slice an in-memory list for export; truncated only when length exceeds cap. */
+export function sliceForExport<T>(
+  rows: T[],
+  cap = EXPORT_LIST_CAP,
+): ListExportResult<T> {
+  const truncated = rows.length > cap;
+  return { rows: truncated ? rows.slice(0, cap) : rows, truncated };
+}
 
 export type ListPageParams = {
   page?: number;

@@ -1,3 +1,8 @@
+import {
+  EXPORT_LIST_CAP,
+  sliceForExport,
+  type ListExportResult,
+} from "@/lib/list-page";
 import { createClient } from "@/lib/supabase/client";
 import type {
   AppUser,
@@ -57,6 +62,11 @@ export async function listShopsForUsers(): Promise<SettingsShopRef[]> {
 export async function listUsers(): Promise<AppUser[]> {
   const data = await parseJson<{ users: AppUser[] }>(await fetch("/api/admin/users"));
   return data.users;
+}
+
+export async function listUsersForExport(): Promise<ListExportResult<AppUser>> {
+  const users = await listUsers();
+  return sliceForExport(users, EXPORT_LIST_CAP);
 }
 
 export async function createUser(input: CreateUserInput): Promise<AppUser> {

@@ -43,7 +43,7 @@ export function LedgerPanel({
 
   const [txnType, setTxnType] = useState<TxnType>("Capital");
   const [amount, setAmount] = useState("");
-  const [txnDate, setTxnDate] = useState(todayIso());
+  const [txnDate, setTxnDate] = useState("");
   const [notes, setNotes] = useState("");
 
   const name =
@@ -52,19 +52,26 @@ export function LedgerPanel({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    listTransactions(stakeholder.id)
-      .then((rows) => {
-        if (active) setTxns(rows);
-      })
-      .catch(() => {
-        if (active) setError(t.stakeholders.loadError);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      setTxnDate((current) => current || todayIso());
+      setLoading(true);
+      listTransactions(stakeholder.id)
+        .then((rows) => {
+          if (active) setTxns(rows);
+        })
+        .catch(() => {
+          if (active) setError(t.stakeholders.loadError);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 0);
     return () => {
+      cancelled = true;
       active = false;
+      window.clearTimeout(id);
     };
   }, [stakeholder.id, t.stakeholders.loadError]);
 

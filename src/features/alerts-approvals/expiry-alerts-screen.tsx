@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
 import { TONE_CLASS, type ExpiryTone } from "@/lib/expiry";
-import { listExpiryAlerts } from "./alerts-api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import { listExpiryAlerts, listExpiryAlertsForExport } from "./alerts-api";
 import type { AlertEntityKind, ExpiryAlertItem } from "./alerts-types";
 
 type ToneFilter = ExpiryTone | "all";
@@ -19,6 +20,8 @@ export function ExpiryAlertsScreen() {
   const [toneFilter, setToneFilter] = useState<ToneFilter>("all");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
+  const [exportRows, setExportRows] = useState<ExpiryAlertItem[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +40,24 @@ export function ExpiryAlertsScreen() {
     };
   }, [t.alerts.loadError]);
 
+  useEffect(() => {
+    let active = true;
+    listExpiryAlertsForExport()
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return rows.filter((row) => {
@@ -48,6 +69,18 @@ export function ExpiryAlertsScreen() {
         .some((value) => String(value).toLowerCase().includes(needle));
     });
   }, [kindFilter, query, rows, toneFilter]);
+
+  const exportVisible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return exportRows.filter((row) => {
+      if (toneFilter !== "all" && row.tone !== toneFilter) return false;
+      if (kindFilter !== "all" && row.entityKind !== kindFilter) return false;
+      if (!needle) return true;
+      return [row.entityLabel, row.entityCode, row.expiryDate, row.docLabelKey]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle));
+    });
+  }, [exportRows, kindFilter, query, toneFilter]);
 
   const counts = useMemo(() => {
     const base = { red: 0, orange: 0, yellow: 0, green: 0, none: 0 };
@@ -91,7 +124,7 @@ export function ExpiryAlertsScreen() {
       { key: "days", header: t.alerts.colDays },
       { key: "tone", header: t.alerts.colTone },
     ],
-    rows: visible.map((row) => ({
+    rows: exportVisible.map((row) => ({
       kind: kindLabel(row.entityKind),
       name: row.entityLabel,
       code: row.entityCode,
@@ -159,6 +192,12 @@ export function ExpiryAlertsScreen() {
           {error}
         </p>
       )}
+
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>

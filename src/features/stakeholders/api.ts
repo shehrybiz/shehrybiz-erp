@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/client";
 import {
+  EXPORT_LIST_CAP,
   normalizeListPage,
   orIlikeColumns,
   sliceListPage,
+  type ListExportResult,
   type ListPageParams,
   type ListPageResult,
 } from "@/lib/list-page";
@@ -111,6 +113,33 @@ export async function listStakeholders(
   if (error) throw error;
   const mapped = (data ?? []).map((row) => asStakeholder(row as Record<string, unknown>));
   return sliceListPage(mapped, page, pageSize);
+}
+
+export async function listStakeholdersForExport(
+  filters: Omit<StakeholderListFilters, "page" | "pageSize"> = {},
+): Promise<ListExportResult<Stakeholder>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  let query = supabase
+    .from("stakeholders")
+    .select(stakeholderColumns)
+    .is("deleted_at", null)
+    .order("name_en", { ascending: true })
+    .range(0, cap);
+  const needle = filters.q?.trim();
+  if (needle) {
+    query = query.or(
+      orIlikeColumns(
+        ["name_en", "name_ar", "role", "contact_phone", "contact_email", "id_details"],
+        needle,
+      ),
+    );
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asStakeholder(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
 }
 
 export async function saveStakeholder(

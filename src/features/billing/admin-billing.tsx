@@ -4,7 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
 import { useRegisterPageExport } from "@/features/printing/export-context";
-import { getVatSummary, listBills, listShops, listTaxCompanies, updateBillCredit } from "./api";
+import { EXPORT_LIST_CAP } from "@/lib/list-page";
+import {
+  getVatSummary,
+  listBills,
+  listBillsForExport,
+  listShops,
+  listTaxCompanies,
+  listTaxCompaniesForExport,
+  updateBillCredit,
+} from "./api";
 import { money } from "./calc";
 import { CompanyArchiveDialog, CompanyFormDialog } from "./company-dialogs";
 import type {
@@ -67,6 +76,9 @@ function CompaniesTab() {
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<TaxCompany | "new" | null>(null);
   const [archive, setArchive] = useState<TaxCompany | null>(null);
+  const [exportRows, setExportRows] = useState<TaxCompany[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -93,8 +105,33 @@ function CompaniesTab() {
   }, [page, query, t.billing.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listTaxCompaniesForExport({ q: query })
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [query, exportTick]);
 
   useRegisterPageExport(() => ({
     title: t.billing.tabCompanies,
@@ -106,7 +143,7 @@ function CompaniesTab() {
       { key: "phone", header: t.billing.phone },
       { key: "email", header: t.billing.email },
     ],
-    rows: companies.map((row) => ({
+    rows: exportRows.map((row) => ({
       code: row.company_code,
       name: row.name_en,
       taxId: row.tax_id,
@@ -137,6 +174,11 @@ function CompaniesTab() {
           {error}
         </p>
       )}
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
       ) : companies.length === 0 ? (
@@ -202,6 +244,7 @@ function CompaniesTab() {
           onClose={() => setEditor(null)}
           onSaved={() => {
             setEditor(null);
+            setExportTick((n) => n + 1);
             void load();
           }}
         />
@@ -212,6 +255,7 @@ function CompaniesTab() {
           onClose={() => setArchive(null)}
           onArchived={(_id) => {
             setArchive(null);
+            setExportTick((n) => n + 1);
             void load();
           }}
         />
@@ -230,6 +274,8 @@ function BillsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creditBill, setCreditBill] = useState<Bill | null>(null);
+  const [exportRows, setExportRows] = useState<Bill[]>([]);
+  const [exportTruncated, setExportTruncated] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -252,8 +298,33 @@ function BillsTab() {
   }, [page, storeId, t.billing.loadError]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (!cancelled) void load();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    listBillsForExport({ storeId: storeId || undefined })
+      .then((result) => {
+        if (!active) return;
+        setExportRows(result.rows);
+        setExportTruncated(result.truncated);
+      })
+      .catch(() => {
+        if (!active) return;
+        setExportRows([]);
+        setExportTruncated(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [storeId]);
 
   useRegisterPageExport(() => ({
     title: t.billing.tabBills,
@@ -268,7 +339,7 @@ function BillsTab() {
       { key: "status", header: t.billing.paymentStatus },
       { key: "paid", header: t.billing.paidAmount },
     ],
-    rows: bills.map((bill) => ({
+    rows: exportRows.map((bill) => ({
       code: bill.bill_code,
       date: bill.bill_date,
       shop: bill.store?.name_en ?? "",
@@ -305,6 +376,11 @@ function BillsTab() {
           {error}
         </p>
       )}
+      {exportTruncated ? (
+        <p className="text-sm text-amber-700">
+          {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
+        </p>
+      ) : null}
       {loading ? (
         <p className="text-sm text-slate-500">{t.common.loading}</p>
       ) : bills.length === 0 ? (
@@ -491,20 +567,26 @@ function VatTab() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
-    getVatSummary({ year, quarter, storeId: storeId || undefined })
-      .then((row) => {
-        if (active) setSummary(row);
-      })
-      .catch(() => {
-        if (active) setError(t.billing.loadError);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoading(true);
+      setError(null);
+      getVatSummary({ year, quarter, storeId: storeId || undefined })
+        .then((row) => {
+          if (active) setSummary(row);
+        })
+        .catch(() => {
+          if (active) setError(t.billing.loadError);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 0);
     return () => {
+      cancelled = true;
       active = false;
+      window.clearTimeout(id);
     };
   }, [year, quarter, storeId, t.billing.loadError]);
 

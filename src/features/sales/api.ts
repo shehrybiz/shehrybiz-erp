@@ -1,3 +1,7 @@
+import {
+  EXPORT_LIST_CAP,
+  type ListExportResult,
+} from "@/lib/list-page";
 import { fetchBusinessDate } from "@/lib/riyadh-date";
 import { createClient } from "@/lib/supabase/client";
 import { lineMath, sortMethods, sumLines } from "./calc";
@@ -119,6 +123,20 @@ export async function listSales(): Promise<DailySale[]> {
 
   if (error) throw error;
   return (data ?? []).map((row) => asSale(row as Record<string, unknown>));
+}
+
+export async function listSalesForExport(): Promise<ListExportResult<DailySale>> {
+  const supabase = createClient();
+  const cap = EXPORT_LIST_CAP;
+  const { data, error } = await supabase
+    .from("daily_sales")
+    .select(saleColumns)
+    .order("sale_date", { ascending: false })
+    .range(0, cap); // inclusive end → cap+1 rows to detect truncation
+  if (error) throw error;
+  const mapped = (data ?? []).map((row) => asSale(row as Record<string, unknown>));
+  const truncated = mapped.length > cap;
+  return { rows: truncated ? mapped.slice(0, cap) : mapped, truncated };
 }
 
 export async function getSaleById(id: string): Promise<DailySale | null> {

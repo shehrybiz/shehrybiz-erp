@@ -1,5 +1,6 @@
-import { createClient } from "@/lib/supabase/client";
 import { daysUntil, expiryTone, TONE_ORDER } from "@/lib/expiry";
+import { EXPORT_LIST_CAP, sliceForExport, type ListExportResult } from "@/lib/list-page";
+import { createClient } from "@/lib/supabase/client";
 import type { ExpiryAlertItem } from "./alerts-types";
 
 function pushDoc(
@@ -138,4 +139,9 @@ export async function listExpiryAlerts(): Promise<ExpiryAlertItem[]> {
     if (toneDiff !== 0) return toneDiff;
     return a.days - b.days;
   });
+}
+
+export async function listExpiryAlertsForExport(): Promise<ListExportResult<ExpiryAlertItem>> {
+  const rows = await listExpiryAlerts();
+  return sliceForExport(rows, EXPORT_LIST_CAP);
 }

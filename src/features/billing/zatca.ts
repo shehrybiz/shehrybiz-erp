@@ -1,9 +1,6 @@
+import { round2 } from "@/lib/money";
 import { formatRiyadhDate } from "@/lib/riyadh-date";
 import type { ZatcaDecoded } from "./types";
-
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
 
 function parseTlv(bytes: Uint8Array): Map<number, string> {
   const fields = new Map<number, string>();
