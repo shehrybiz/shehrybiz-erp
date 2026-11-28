@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/contexts/language-context";
 import { getEmployee } from "./api";
+import { bankOptionLabel } from "./saudi-banks";
 import { EmployeePhotoSlot } from "./employee-card";
 import { ArchiveEmployeeDialog, EmployeeFormDialog } from "./employee-dialogs";
 import { EmployeeAdvances } from "@/features/advances/employee-advances";
@@ -13,7 +14,7 @@ import { EmployeeTransfers } from "@/features/transfers/employee-transfers";
 import type { Employee } from "./types";
 
 export function EmployeeDetails({ id }: { id: string }) {
-  const { t } = useLanguage();
+  const { t, dir } = useLanguage();
   const router = useRouter();
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,7 +74,7 @@ export function EmployeeDetails({ id }: { id: string }) {
     [t.employees.joining, employee.date_of_joining],
     [t.employees.iqamaExpiry, employee.saudi_id_expiry],
     [t.employees.baladiyaExpiry, employee.baladiya_expiry],
-    [t.employees.bankCode, employee.bank_code],
+    [t.employees.bankCode, bankOptionLabel(employee.bank_code, dir === "rtl") || null],
     [t.employees.bank, employee.bank_name],
     [t.employees.iban, employee.iban],
     [t.employees.external, employee.is_external ? t.employees.external : null],

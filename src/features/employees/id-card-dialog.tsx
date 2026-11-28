@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useReactToPrint } from "react-to-print";
 import { PrivateR2Image } from "@/components/media/private-r2-image";
 import { useLanguage } from "@/contexts/language-context";
 import {
   downloadIdCardPdf,
   qrDataUrlForText,
   urlToDataUrl,
+  type IdCardPdfInput,
 } from "@/features/printing/id-card-pdf";
 import {
   defaultIdCardLayout,
@@ -17,6 +19,25 @@ import { fetchViewUrl } from "@/lib/r2/upload-client";
 import type { Employee } from "./types";
 
 const DEFAULT_FRONT = "/brand/id-card-front-template.png";
+const ACCENT_RED = "#C8102E";
+
+/** CR80 portrait — system printer, not PDF. */
+const ID_CARD_PRINT_STYLES = `
+  @page { size: 54mm 85.6mm; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; padding: 0; }
+  .id-card-print-root {
+    width: 54mm !important;
+    height: 85.6mm !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+`;
 
 async function objectKeyToDataUrl(objectKey: string | null): Promise<string | null> {
   if (!objectKey) return null;
@@ -36,6 +57,7 @@ export function IdCardDialog({
   onClose: () => void;
 }) {
   const { t, dir } = useLanguage();
+  const printRef = useRef<HTMLDivElement>(null);
   const [companyOverlay, setCompanyOverlay] = useState("");
   const [layout, setLayout] = useState<IdCardLayout>(defaultIdCardLayout());
   const [frontKey, setFrontKey] = useState<string | null>(null);
@@ -50,6 +72,13 @@ export function IdCardDialog({
   const shop = employee.store?.store_code
     ? `${employee.store.store_code}${shopName ? ` · ${shopName}` : ""}`
     : shopName ?? "";
+
+  const handlePrint = useReactToPrint({
+    contentRef: printRef,
+    documentTitle: `id-card-${employee.employee_code ?? employee.id}`,
+    pageStyle: ID_CARD_PRINT_STYLES,
+    onPrintError: () => setError(t.employees.idCardError),
+  });
 
   useEffect(() => {
     let active = true;
@@ -79,31 +108,37 @@ export function IdCardDialog({
     };
   }, [employee.employee_code, employee.id]);
 
+  async function buildCardInput(): Promise<IdCardPdfInput> {
+    const [photo, backgroundFromR2, qr] = await Promise.all([
+      objectKeyToDataUrl(employee.photo_key),
+      objectKeyToDataUrl(frontKey),
+      qrDataUrlForText(employee.employee_code || employee.id),
+    ]);
+    const background = backgroundFromR2 || (await urlToDataUrl(DEFAULT_FRONT));
+    return {
+      name: employee.name_en,
+      code: employee.employee_code ?? "—",
+      job: employee.job_position ?? "",
+      shop: employee.store?.store_code
+        ? `${employee.store.store_code}${employee.store.name_en ? ` · ${employee.store.name_en}` : ""}`
+        : employee.store?.name_en ?? "",
+      phone: employee.phone ?? "",
+      email: employee.email ?? "",
+      iqama: employee.iqama_number ?? "",
+      company: companyOverlay,
+      photoDataUrl: photo,
+      backgroundDataUrl: background,
+      qrDataUrl: qr,
+      filename: `id-card-${employee.employee_code ?? employee.id}`,
+      layout,
+    };
+  }
+
   async function download() {
     setSaving(true);
     setError(null);
     try {
-      const [photo, backgroundFromR2, qr] = await Promise.all([
-        objectKeyToDataUrl(employee.photo_key),
-        objectKeyToDataUrl(frontKey),
-        qrDataUrlForText(employee.employee_code || employee.id),
-      ]);
-      const background = backgroundFromR2 || (await urlToDataUrl(DEFAULT_FRONT));
-      await downloadIdCardPdf({
-        name: employee.name_en,
-        code: employee.employee_code ?? "—",
-        job: employee.job_position ?? "",
-        shop: employee.store?.store_code
-          ? `${employee.store.store_code}${employee.store.name_en ? ` · ${employee.store.name_en}` : ""}`
-          : employee.store?.name_en ?? "",
-        phone: employee.phone ?? "",
-        company: companyOverlay,
-        photoDataUrl: photo,
-        backgroundDataUrl: background,
-        qrDataUrl: qr,
-        filename: `id-card-${employee.employee_code ?? employee.id}`,
-        layout,
-      });
+      await downloadIdCardPdf(await buildCardInput());
       setSaving(false);
     } catch {
       setError(t.employees.idCardError);
@@ -111,9 +146,25 @@ export function IdCardDialog({
     }
   }
 
+  function printCard() {
+    setError(null);
+    handlePrint();
+  }
+
   const previewBg = !frontKey
     ? { backgroundImage: `url(${DEFAULT_FRONT})`, backgroundSize: "cover" as const }
     : undefined;
+
+  const showJob = Boolean(layout.show_job && employee.job_position);
+  const showShop = Boolean(layout.show_shop && shop);
+  const showPhone = Boolean(layout.show_phone && employee.phone);
+  const showEmail = Boolean(layout.show_email && employee.email);
+  const showIqama = Boolean(layout.show_iqama && employee.iqama_number);
+  const detailCount =
+    Number(showJob) + Number(showShop) + Number(showPhone) + Number(showEmail) + Number(showIqama);
+  const sparseText = detailCount === 0 && !companyOverlay;
+  /** Pull code/name up under the photo when optional lines are missing. */
+  const textTop = sparseText ? "48%" : detailCount <= 2 ? "50%" : "52%";
 
   return (
     <div
@@ -132,7 +183,8 @@ export function IdCardDialog({
         </h2>
 
         <div
-          className="relative mx-auto mt-4 w-full max-w-[216px] overflow-hidden rounded-xl border border-[var(--erp-border)] shadow-sm"
+          ref={printRef}
+          className="id-card-print-root relative mx-auto mt-4 w-full max-w-[216px] overflow-hidden rounded-xl border border-[var(--erp-border)] shadow-sm"
           style={{ aspectRatio: "54 / 85.6", ...previewBg }}
         >
           {frontKey ? (
@@ -144,7 +196,10 @@ export function IdCardDialog({
             />
           ) : null}
 
-          <div className="absolute left-1/2 top-[21%] h-[28%] w-[52%] -translate-x-1/2 overflow-hidden rounded-full border-2 border-[#D4AF37] bg-[#5C0A1A]">
+          <div
+            className="absolute left-1/2 top-[18.5%] h-[30%] w-[48%] -translate-x-1/2 overflow-hidden rounded-full border-2 bg-slate-900"
+            style={{ borderColor: ACCENT_RED }}
+          >
             <PrivateR2Image
               objectKey={employee.photo_key}
               alt={name}
@@ -157,22 +212,50 @@ export function IdCardDialog({
             />
           </div>
 
-          <div className="absolute inset-x-3 top-[58%] text-center">
+          <div
+            className="absolute inset-x-3 flex flex-col items-center text-center"
+            style={{ top: textTop, gap: sparseText ? 1 : 2 }}
+          >
             {companyOverlay ? (
-              <p className="truncate text-[10px] font-semibold text-[#8B1A1A]">{companyOverlay}</p>
+              <p className="w-full truncate text-[9px] font-semibold leading-tight text-[#8B1A1A]">
+                {companyOverlay}
+              </p>
             ) : null}
-            <p className="truncate text-sm font-bold leading-tight text-slate-900">{name}</p>
-            <p className="font-mono text-xs tabular-nums text-slate-700">
+            <p className="w-full truncate text-[10px] uppercase leading-tight tracking-wide text-slate-900">
               {employee.employee_code ?? "—"}
             </p>
-            {layout.show_job && employee.job_position ? (
-              <p className="truncate text-[10px] text-slate-600">{employee.job_position}</p>
+            <p
+              className={`w-full truncate font-bold leading-tight text-slate-900 ${
+                sparseText ? "text-base" : "text-sm"
+              }`}
+            >
+              {name}
+            </p>
+            {showJob ? (
+              <p
+                className="mt-0.5 inline-block max-w-[95%] truncate rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-white"
+                style={{ backgroundColor: ACCENT_RED }}
+              >
+                {employee.job_position}
+              </p>
             ) : null}
-            {layout.show_shop && shop ? (
-              <p className="truncate text-[10px] text-slate-600">{shop}</p>
+            {showShop ? (
+              <p className="w-full truncate text-[10px] leading-tight text-slate-800">{shop}</p>
             ) : null}
-            {layout.show_phone && employee.phone ? (
-              <p className="truncate text-[10px] tabular-nums text-slate-600">{employee.phone}</p>
+            {showPhone ? (
+              <p className="w-full truncate text-[10px] leading-tight tabular-nums text-slate-800">
+                {employee.phone}
+              </p>
+            ) : null}
+            {showEmail ? (
+              <p className="w-full truncate text-[10px] leading-tight text-slate-800">
+                {employee.email}
+              </p>
+            ) : null}
+            {showIqama ? (
+              <p className="w-full truncate text-[10px] leading-tight tabular-nums text-slate-800">
+                {employee.iqama_number}
+              </p>
             ) : null}
           </div>
 
@@ -181,7 +264,7 @@ export function IdCardDialog({
             <img
               src={qrPreview}
               alt=""
-              className="absolute bottom-[6%] right-[7%] h-[16%] w-[16%] bg-white object-contain p-0.5"
+              className="absolute bottom-[5%] right-[6%] h-[15%] w-[15%] bg-white object-contain p-0.5"
             />
           ) : null}
         </div>
@@ -191,13 +274,21 @@ export function IdCardDialog({
             {error}
           </p>
         ) : null}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
             className="min-h-11 rounded-xl border border-[var(--erp-border)] px-4 text-sm font-medium text-slate-700"
           >
             {t.employees.cancel}
+          </button>
+          <button
+            type="button"
+            onClick={printCard}
+            disabled={saving}
+            className="min-h-11 rounded-xl border border-[var(--erp-border)] px-4 text-sm font-semibold text-slate-800 disabled:opacity-60"
+          >
+            {t.employees.idCardPrint}
           </button>
           <button
             type="button"

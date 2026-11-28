@@ -166,6 +166,8 @@ export type IdCardLayout = {
   show_job: boolean;
   show_shop: boolean;
   show_phone: boolean;
+  show_email: boolean;
+  show_iqama: boolean;
   company_override: string;
 };
 

@@ -185,6 +185,8 @@ export function IdCardTemplatesPanel() {
             ["show_job", t.settings.idCardShowJob],
             ["show_shop", t.settings.idCardShowShop],
             ["show_phone", t.settings.idCardShowPhone],
+            ["show_email", t.settings.idCardShowEmail],
+            ["show_iqama", t.settings.idCardShowIqama],
           ] as const
         ).map(([key, label]) => (
           <label key={key} className="flex min-h-11 items-center gap-3 text-sm text-slate-700">

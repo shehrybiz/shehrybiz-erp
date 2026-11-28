@@ -7,6 +7,8 @@ const MM = 72 / 25.4;
 const CARD_W = 54 * MM;
 const CARD_H = 85.6 * MM;
 
+const ACCENT_RED = "#C8102E";
+
 const styles = StyleSheet.create({
   page: {
     position: "relative",
@@ -14,25 +16,29 @@ const styles = StyleSheet.create({
     height: CARD_H,
     backgroundColor: "#FFFFFF",
   },
-  background: {
+  backgroundWrap: {
     position: "absolute",
     top: 0,
     left: 0,
     width: CARD_W,
     height: CARD_H,
-    objectFit: "cover",
+    overflow: "hidden",
+  },
+  background: {
+    width: CARD_W,
+    height: CARD_H,
   },
   photoRing: {
     position: "absolute",
-    top: 18 * MM,
-    left: (54 * MM - 28 * MM) / 2,
-    width: 28 * MM,
-    height: 28 * MM,
-    borderRadius: 14 * MM,
-    borderWidth: 1.2,
-    borderColor: "#D4AF37",
+    top: 16 * MM,
+    left: (54 * MM - 26 * MM) / 2,
+    width: 26 * MM,
+    height: 26 * MM,
+    borderRadius: 13 * MM,
+    borderWidth: 1.4,
+    borderColor: ACCENT_RED,
     overflow: "hidden",
-    backgroundColor: "#5C0A1A",
+    backgroundColor: "#1f1f1f",
   },
   photo: {
     width: "100%",
@@ -41,42 +47,64 @@ const styles = StyleSheet.create({
   },
   textBlock: {
     position: "absolute",
-    top: 50 * MM,
-    left: 5 * MM,
-    right: 5 * MM,
+    left: 4 * MM,
+    right: 4 * MM,
     alignItems: "center",
   },
   company: {
-    fontSize: 7,
+    fontSize: 6.5,
     color: "#8B1A1A",
-    marginBottom: 3,
+    marginBottom: 1.5,
     textAlign: "center",
+  },
+  code: {
+    fontSize: 7.5,
+    marginBottom: 1.5,
+    textAlign: "center",
+    color: "#1a1a1a",
+    textTransform: "uppercase",
   },
   name: {
     fontSize: 11,
     fontWeight: 700,
     color: "#141820",
-    marginBottom: 2,
+    marginBottom: 3,
     textAlign: "center",
   },
-  code: {
-    fontSize: 8,
-    marginBottom: 2,
+  nameSparse: {
+    fontSize: 12.5,
+    fontWeight: 700,
+    color: "#141820",
+    marginBottom: 0,
     textAlign: "center",
-    color: "#334155",
+  },
+  rolePill: {
+    backgroundColor: ACCENT_RED,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    marginTop: 2,
+    marginBottom: 3,
+    maxWidth: "90%",
+  },
+  roleText: {
+    fontSize: 7.5,
+    color: "#FFFFFF",
+    textAlign: "center",
+    fontWeight: 600,
   },
   line: {
-    fontSize: 7,
-    color: "#475569",
-    marginTop: 1,
+    fontSize: 7.5,
+    color: "#1a1a1a",
+    marginTop: 1.5,
     textAlign: "center",
   },
   qrBox: {
     position: "absolute",
-    right: 4 * MM,
-    bottom: 5 * MM,
-    width: 14 * MM,
-    height: 14 * MM,
+    right: 3.5 * MM,
+    bottom: 4.5 * MM,
+    width: 13 * MM,
+    height: 13 * MM,
     backgroundColor: "#FFFFFF",
     padding: 1,
   },
@@ -91,6 +119,8 @@ export type IdCardPdfLayout = {
   show_job?: boolean;
   show_shop?: boolean;
   show_phone?: boolean;
+  show_email?: boolean;
+  show_iqama?: boolean;
 };
 
 export type IdCardPdfInput = {
@@ -99,6 +129,8 @@ export type IdCardPdfInput = {
   job: string;
   shop: string;
   phone: string;
+  email: string;
+  iqama: string;
   /** Optional text under photo; leave empty when logo is baked into the artwork. */
   company: string;
   photoDataUrl: string | null;
@@ -112,30 +144,53 @@ export type IdCardPdfInput = {
 function IdCardDocument({ card }: { card: IdCardPdfInput }) {
   const layout = {
     show_job: card.layout?.show_job !== false,
-    show_shop: card.layout?.show_shop !== false,
+    show_shop: card.layout?.show_shop === true,
     show_phone: card.layout?.show_phone !== false,
+    show_email: card.layout?.show_email !== false,
+    show_iqama: card.layout?.show_iqama !== false,
   };
   const company = card.company.trim();
+  const detailCount =
+    Number(layout.show_job && Boolean(card.job)) +
+    Number(layout.show_shop && Boolean(card.shop)) +
+    Number(layout.show_phone && Boolean(card.phone)) +
+    Number(layout.show_email && Boolean(card.email)) +
+    Number(layout.show_iqama && Boolean(card.iqama));
+  const sparseText = detailCount === 0 && !company;
+  const textTopMm = sparseText ? 41 : detailCount <= 2 ? 43 : 45;
 
   return (
     <Document>
       <Page size={[CARD_W, CARD_H]} style={styles.page}>
         {card.backgroundDataUrl ? (
-          <Image src={card.backgroundDataUrl} style={styles.background} />
+          <View style={styles.backgroundWrap}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/renderer Image has no alt */}
+            <Image src={card.backgroundDataUrl} style={styles.background} />
+          </View>
         ) : null}
         <View style={styles.photoRing}>
-          {card.photoDataUrl ? <Image src={card.photoDataUrl} style={styles.photo} /> : null}
+          {card.photoDataUrl ? (
+            // eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/renderer Image has no alt
+            <Image src={card.photoDataUrl} style={styles.photo} />
+          ) : null}
         </View>
-        <View style={styles.textBlock}>
+        <View style={[styles.textBlock, { top: textTopMm * MM }]}>
           {company ? <Text style={styles.company}>{company}</Text> : null}
-          <Text style={styles.name}>{card.name}</Text>
           <Text style={styles.code}>{card.code}</Text>
-          {layout.show_job && card.job ? <Text style={styles.line}>{card.job}</Text> : null}
+          <Text style={sparseText ? styles.nameSparse : styles.name}>{card.name}</Text>
+          {layout.show_job && card.job ? (
+            <View style={styles.rolePill}>
+              <Text style={styles.roleText}>{card.job}</Text>
+            </View>
+          ) : null}
           {layout.show_shop && card.shop ? <Text style={styles.line}>{card.shop}</Text> : null}
           {layout.show_phone && card.phone ? <Text style={styles.line}>{card.phone}</Text> : null}
+          {layout.show_email && card.email ? <Text style={styles.line}>{card.email}</Text> : null}
+          {layout.show_iqama && card.iqama ? <Text style={styles.line}>{card.iqama}</Text> : null}
         </View>
         {card.qrDataUrl ? (
           <View style={styles.qrBox}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- @react-pdf/renderer Image has no alt */}
             <Image src={card.qrDataUrl} style={styles.qrImage} />
           </View>
         ) : null}
@@ -144,8 +199,12 @@ function IdCardDocument({ card }: { card: IdCardPdfInput }) {
   );
 }
 
+export async function renderIdCardBlob(card: IdCardPdfInput): Promise<Blob> {
+  return pdf(<IdCardDocument card={card} />).toBlob();
+}
+
 export async function downloadIdCardPdf(card: IdCardPdfInput): Promise<void> {
-  const blob = await pdf(<IdCardDocument card={card} />).toBlob();
+  const blob = await renderIdCardBlob(card);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

@@ -6,8 +6,10 @@ const columns = `id, name, front_background_key, back_background_key, layout_jso
 export function defaultIdCardLayout(): IdCardLayout {
   return {
     show_job: true,
-    show_shop: true,
+    show_shop: false,
     show_phone: true,
+    show_email: true,
+    show_iqama: true,
     company_override: "",
   };
 }
@@ -18,8 +20,11 @@ function asLayout(value: unknown): IdCardLayout {
   const row = value as Record<string, unknown>;
   return {
     show_job: row.show_job !== false,
-    show_shop: row.show_shop !== false,
+    // Shop off by default (mockup has no shop line); only on when explicitly true.
+    show_shop: row.show_shop === true,
     show_phone: row.show_phone !== false,
+    show_email: row.show_email !== false,
+    show_iqama: row.show_iqama !== false,
     company_override:
       typeof row.company_override === "string" ? row.company_override : "",
   };

@@ -7,11 +7,21 @@ import { uploadEntityImage } from "@/lib/r2/upload-client";
 import {
   archiveEmployee,
   invalidIban,
+  listJobRoleOptions,
   listShopOptions,
   saveEmployee,
   updateEmployeePhoto,
 } from "./api";
-import { SAUDI_BANKS, bankNameForCode } from "./saudi-banks";
+import {
+  digitsOnly,
+  formatPhoneE164,
+  parseStoredPhone,
+  validateIqama,
+  validateMobileNational,
+} from "./field-validation";
+import { JOB_ADD_VALUE, mergeJobRoles } from "./job-roles";
+import { DEFAULT_PHONE_DIAL, PHONE_CODES } from "./phone-codes";
+import { SAUDI_BANKS, bankByCode, bankNameForCode, bankOptionLabel } from "./saudi-banks";
 import type { Employee, EmployeeInput, EmploymentStatus, ShopOption } from "./types";
 
 const fieldClass =
@@ -30,15 +40,20 @@ export function EmployeeFormDialog({
   onClose: () => void;
   onSaved: (employee: Employee) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, dir } = useLanguage();
+  const parsedPhone = parseStoredPhone(employee?.phone);
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [shopsReady, setShopsReady] = useState(false);
+  const [jobRoles, setJobRoles] = useState<string[]>(() =>
+    mergeJobRoles([employee?.job_position]),
+  );
   const [nameEn, setNameEn] = useState(employee?.name_en ?? "");
   const [nameAr, setNameAr] = useState(employee?.name_ar ?? "");
   const [email, setEmail] = useState(employee?.email ?? "");
   const [joining, setJoining] = useState(employee?.date_of_joining ?? "");
-  const [iqama, setIqama] = useState(employee?.iqama_number ?? "");
-  const [phone, setPhone] = useState(employee?.phone ?? "");
+  const [iqama, setIqama] = useState(() => digitsOnly(employee?.iqama_number ?? "").slice(0, 10));
+  const [phoneDial, setPhoneDial] = useState(parsedPhone.dial || DEFAULT_PHONE_DIAL);
+  const [phoneNational, setPhoneNational] = useState(parsedPhone.national);
   const [address, setAddress] = useState(employee?.address ?? "");
   const [job, setJob] = useState(employee?.job_position ?? "");
   const [storeId, setStoreId] = useState(employee?.store_id ?? "");
@@ -58,11 +73,12 @@ export function EmployeeFormDialog({
 
   useEffect(() => {
     let active = true;
-    listShopOptions()
-      .then((rows) => {
+    Promise.all([listShopOptions(), listJobRoleOptions()])
+      .then(([shopRows, roles]) => {
         if (!active) return;
-        setShops(rows);
-        setStoreId((current) => current || rows[0]?.id || "");
+        setShops(shopRows);
+        setStoreId((current) => current || shopRows[0]?.id || "");
+        setJobRoles(mergeJobRoles(roles, [employee?.job_position]));
       })
       .catch(() => {
         if (active) setError(t.employees.loadError);
@@ -73,7 +89,18 @@ export function EmployeeFormDialog({
     return () => {
       active = false;
     };
-  }, [t.employees.loadError]);
+  }, [employee?.job_position, t.employees.loadError]);
+
+  function onJobSelect(value: string) {
+    if (value !== JOB_ADD_VALUE) {
+      setJob(value);
+      return;
+    }
+    const added = window.prompt(t.employees.jobAddPrompt)?.trim() ?? "";
+    if (!added) return;
+    setJobRoles((current) => mergeJobRoles(current, [added]));
+    setJob(added);
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -85,17 +112,27 @@ export function EmployeeFormDialog({
       setError(shops.length === 0 ? t.employees.noShops : t.employees.shopRequired);
       return;
     }
+    if (!validateIqama(iqama)) {
+      setError(t.employees.iqamaDigits);
+      return;
+    }
+    if (!validateMobileNational(phoneNational)) {
+      setError(t.employees.phoneDigits);
+      return;
+    }
     if (invalidIban(iban)) {
       setError(t.employees.ibanInvalid);
       return;
     }
+
+    const phone = formatPhoneE164(phoneDial, phoneNational);
 
     const input: EmployeeInput = {
       name_en: nameEn,
       name_ar: nameAr,
       email,
       date_of_joining: joining,
-      iqama_number: iqama,
+      iqama_number: digitsOnly(iqama),
       bank_name: bank,
       bank_code: bankCode,
       iban,
@@ -197,7 +234,19 @@ export function EmployeeFormDialog({
           </label>
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">{t.employees.job}</span>
-            <input value={job} onChange={(event) => setJob(event.target.value)} className={fieldClass} />
+            <select
+              value={job}
+              onChange={(event) => onJobSelect(event.target.value)}
+              className={fieldClass}
+            >
+              <option value="">—</option>
+              {jobRoles.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+              <option value={JOB_ADD_VALUE}>{t.employees.jobAdd}</option>
+            </select>
           </label>
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">{t.employees.status}</span>
@@ -211,16 +260,36 @@ export function EmployeeFormDialog({
               <option value="terminated">{t.employees.statusTerminated}</option>
             </select>
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-[7.5rem_1fr]">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">{t.employees.countryCode}</span>
+              <select
+                value={phoneDial}
+                onChange={(event) => setPhoneDial(event.target.value)}
+                className={fieldClass}
+              >
+                {PHONE_CODES.map((code) => (
+                  <option key={code.iso} value={code.dial}>
+                    +{code.dial}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.employees.phone}</span>
-              <input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" className={fieldClass} />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">{t.employees.email}</span>
-              <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} />
+              <input
+                value={phoneNational}
+                onChange={(event) => setPhoneNational(digitsOnly(event.target.value).slice(0, 10))}
+                inputMode="numeric"
+                maxLength={10}
+                className={`${fieldClass} tabular-nums`}
+              />
             </label>
           </div>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-slate-700">{t.employees.email}</span>
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={fieldClass} />
+          </label>
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">{t.employees.address}</span>
             <input value={address} onChange={(event) => setAddress(event.target.value)} className={fieldClass} />
@@ -228,7 +297,13 @@ export function EmployeeFormDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.employees.iqama}</span>
-              <input value={iqama} onChange={(event) => setIqama(event.target.value)} className={fieldClass} />
+              <input
+                value={iqama}
+                onChange={(event) => setIqama(digitsOnly(event.target.value).slice(0, 10))}
+                inputMode="numeric"
+                maxLength={10}
+                className={`${fieldClass} tabular-nums`}
+              />
             </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.employees.joining}</span>
@@ -249,7 +324,7 @@ export function EmployeeFormDialog({
             <label className="block space-y-1.5 sm:col-span-2">
               <span className="text-sm font-medium text-slate-700">{t.employees.bankCode}</span>
               <select
-                value={bankCode}
+                value={bankByCode(bankCode)?.code ?? bankCode}
                 onChange={(event) => {
                   const code = event.target.value;
                   setBankCode(code);
@@ -260,7 +335,7 @@ export function EmployeeFormDialog({
                 <option value="">{t.employees.bankCodeNone}</option>
                 {SAUDI_BANKS.map((item) => (
                   <option key={item.code} value={item.code}>
-                    {item.code} · {item.name_en}
+                    {bankOptionLabel(item.code, dir === "rtl")}
                   </option>
                 ))}
               </select>

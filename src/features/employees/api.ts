@@ -9,6 +9,7 @@ import {
   type ListPageParams,
   type ListPageResult,
 } from "@/lib/list-page";
+import { mergeJobRoles } from "./job-roles";
 import type {
   Employee,
   EmployeeCardState,
@@ -175,6 +176,18 @@ export async function listShopOptions(): Promise<ShopOption[]> {
 
   if (error) throw error;
   return (data ?? []) as ShopOption[];
+}
+
+/** Seed roles ∪ distinct job_position values from active employees. */
+export async function listJobRoleOptions(): Promise<string[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("employees")
+    .select("job_position")
+    .is("deleted_at", null)
+    .not("job_position", "is", null);
+  if (error) throw error;
+  return mergeJobRoles((data ?? []).map((row) => row.job_position as string | null));
 }
 
 function blank(value: string): string | null {

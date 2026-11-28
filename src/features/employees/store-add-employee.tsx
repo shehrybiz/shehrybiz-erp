@@ -4,7 +4,15 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/contexts/language-context";
-import { getMyAssignedStore, submitPendingEmployee } from "./api";
+import { getMyAssignedStore, listJobRoleOptions, submitPendingEmployee } from "./api";
+import {
+  digitsOnly,
+  formatPhoneE164,
+  validateIqama,
+  validateMobileNational,
+} from "./field-validation";
+import { JOB_ADD_VALUE, mergeJobRoles } from "./job-roles";
+import { DEFAULT_PHONE_DIAL, PHONE_CODES } from "./phone-codes";
 import type { ShopOption } from "./types";
 
 const fieldClass =
@@ -15,9 +23,11 @@ export function StoreAddEmployeeForm() {
   const [shop, setShop] = useState<ShopOption | null>(null);
   const [loadingShop, setLoadingShop] = useState(true);
   const [shopError, setShopError] = useState<string | null>(null);
+  const [jobRoles, setJobRoles] = useState<string[]>(() => mergeJobRoles());
   const [nameEn, setNameEn] = useState("");
   const [nameAr, setNameAr] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phoneDial, setPhoneDial] = useState(DEFAULT_PHONE_DIAL);
+  const [phoneNational, setPhoneNational] = useState("");
   const [email, setEmail] = useState("");
   const [job, setJob] = useState("");
   const [joining, setJoining] = useState("");
@@ -28,10 +38,11 @@ export function StoreAddEmployeeForm() {
 
   useEffect(() => {
     let active = true;
-    getMyAssignedStore()
-      .then((row) => {
+    Promise.all([getMyAssignedStore(), listJobRoleOptions()])
+      .then(([row, roles]) => {
         if (!active) return;
         setShop(row);
+        setJobRoles(mergeJobRoles(roles));
         if (!row) setShopError(t.storeAdd.noShop);
       })
       .catch(() => {
@@ -45,6 +56,17 @@ export function StoreAddEmployeeForm() {
     };
   }, [t.storeAdd.loadShopError, t.storeAdd.noShop]);
 
+  function onJobSelect(value: string) {
+    if (value !== JOB_ADD_VALUE) {
+      setJob(value);
+      return;
+    }
+    const added = window.prompt(t.employees.jobAddPrompt)?.trim() ?? "";
+    if (!added) return;
+    setJobRoles((current) => mergeJobRoles(current, [added]));
+    setJob(added);
+  }
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setSuccess(null);
@@ -56,6 +78,16 @@ export function StoreAddEmployeeForm() {
       setError(t.storeAdd.noShop);
       return;
     }
+    if (!validateIqama(iqama)) {
+      setError(t.employees.iqamaDigits);
+      return;
+    }
+    if (!validateMobileNational(phoneNational)) {
+      setError(t.employees.phoneDigits);
+      return;
+    }
+
+    const phone = formatPhoneE164(phoneDial, phoneNational);
 
     setSaving(true);
     setError(null);
@@ -66,7 +98,7 @@ export function StoreAddEmployeeForm() {
           name_ar: nameAr,
           email,
           date_of_joining: joining,
-          iqama_number: iqama,
+          iqama_number: digitsOnly(iqama),
           phone,
           job_position: job,
         },
@@ -77,7 +109,8 @@ export function StoreAddEmployeeForm() {
       );
       setNameEn("");
       setNameAr("");
-      setPhone("");
+      setPhoneDial(DEFAULT_PHONE_DIAL);
+      setPhoneNational("");
       setEmail("");
       setJob("");
       setJoining("");
@@ -145,42 +178,68 @@ export function StoreAddEmployeeForm() {
         </label>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-slate-700">{t.employees.job}</span>
-          <input
+          <select
             value={job}
-            onChange={(event) => setJob(event.target.value)}
+            onChange={(event) => onJobSelect(event.target.value)}
+            className={fieldClass}
+            disabled={!shop}
+          >
+            <option value="">—</option>
+            {jobRoles.map((role) => (
+              <option key={role} value={role}>
+                {role}
+              </option>
+            ))}
+            <option value={JOB_ADD_VALUE}>{t.employees.jobAdd}</option>
+          </select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-[7.5rem_1fr]">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-slate-700">{t.employees.countryCode}</span>
+            <select
+              value={phoneDial}
+              onChange={(event) => setPhoneDial(event.target.value)}
+              className={fieldClass}
+              disabled={!shop}
+            >
+              {PHONE_CODES.map((code) => (
+                <option key={code.iso} value={code.dial}>
+                  +{code.dial}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-slate-700">{t.employees.phone}</span>
+            <input
+              value={phoneNational}
+              onChange={(event) => setPhoneNational(digitsOnly(event.target.value).slice(0, 10))}
+              inputMode="numeric"
+              maxLength={10}
+              className={`${fieldClass} tabular-nums`}
+              disabled={!shop}
+            />
+          </label>
+        </div>
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium text-slate-700">{t.employees.email}</span>
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             className={fieldClass}
             disabled={!shop}
           />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">{t.employees.phone}</span>
-            <input
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              inputMode="tel"
-              className={fieldClass}
-              disabled={!shop}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">{t.employees.email}</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className={fieldClass}
-              disabled={!shop}
-            />
-          </label>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">{t.employees.iqama}</span>
             <input
               value={iqama}
-              onChange={(event) => setIqama(event.target.value)}
-              className={fieldClass}
+              onChange={(event) => setIqama(digitsOnly(event.target.value).slice(0, 10))}
+              inputMode="numeric"
+              maxLength={10}
+              className={`${fieldClass} tabular-nums`}
               disabled={!shop}
             />
           </label>

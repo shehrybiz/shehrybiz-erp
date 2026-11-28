@@ -50,11 +50,7 @@ async function parseJson<T>(response: Response): Promise<T> {
 
 export async function listShopsForUsers(): Promise<SettingsShopRef[]> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("stores")
-    .select("id, store_code, name_en, name_ar")
-    .is("deleted_at", null)
-    .order("store_code", { ascending: true });
+  const { data, error } = await supabase.rpc("list_transfer_shop_options");
   if (error) throw error;
   return (data ?? []) as SettingsShopRef[];
 }

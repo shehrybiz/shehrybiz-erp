@@ -35,6 +35,16 @@ export function UserFormDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const orphanStoreId =
+    user?.assigned_store_id && !shops.some((shop) => shop.id === user.assigned_store_id)
+      ? user.assigned_store_id
+      : null;
+  const orphanLabel = user?.store
+    ? shopLabel(user.store)
+    : orphanStoreId
+      ? "—"
+      : null;
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!fullName.trim()) {
@@ -47,6 +57,10 @@ export function UserFormDialog({
     }
     if (user && password && password.length < 8) {
       setError(t.settings.credentialsRequired);
+      return;
+    }
+    if (role === "store_user" && shops.length === 0 && !orphanStoreId) {
+      setError(t.settings.noShops);
       return;
     }
     if (role === "store_user" && !storeId) {
@@ -148,13 +162,31 @@ export function UserFormDialog({
           {role === "store_user" && (
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.settings.shop}</span>
-              <select value={storeId} onChange={(e) => setStoreId(e.target.value)} className={fieldClass}>
-                {shops.map((shop) => (
-                  <option key={shop.id} value={shop.id}>
-                    {shopLabel(shop)}
-                  </option>
-                ))}
+              <select
+                value={storeId}
+                onChange={(e) => setStoreId(e.target.value)}
+                className={fieldClass}
+                disabled={shops.length === 0 && !orphanStoreId}
+              >
+                {shops.length === 0 && !orphanStoreId ? (
+                  <option value="">{t.settings.noShops}</option>
+                ) : (
+                  <>
+                    <option value="">—</option>
+                    {orphanStoreId && orphanLabel ? (
+                      <option value={orphanStoreId}>{orphanLabel}</option>
+                    ) : null}
+                    {shops.map((shop) => (
+                      <option key={shop.id} value={shop.id}>
+                        {shopLabel(shop)}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
+              {shops.length === 0 && !orphanStoreId ? (
+                <span className="text-xs text-amber-800">{t.settings.noShops}</span>
+              ) : null}
             </label>
           )}
           <label className="block space-y-1.5">
