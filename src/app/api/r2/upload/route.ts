@@ -1,0 +1,66 @@
+import { NextResponse } from "next/server";
+import {
+  authorizeR2ObjectKey,
+  loadR2Caller,
+} from "@/lib/r2/authorize";
+import { createUploadUrl } from "@/lib/r2/presign";
+import { buildObjectKey, type R2ObjectPrefix } from "@/lib/r2/types";
+import { createClient } from "@/lib/supabase/server";
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const profile = await loadR2Caller(supabase, user.id);
+    if (!profile) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const body = (await request.json()) as {
+      prefix?: R2ObjectPrefix;
+      entityId?: string;
+      filename?: string;
+      contentType?: string;
+      objectKey?: string;
+    };
+
+    const objectKey =
+      body.objectKey ||
+      (body.prefix && body.entityId && body.filename
+        ? buildObjectKey(body.prefix, body.entityId, body.filename)
+        : null);
+
+    if (!objectKey) {
+      return NextResponse.json(
+        { error: "objectKey or prefix/entityId/filename required" },
+        { status: 400 },
+      );
+    }
+
+    const authz = await authorizeR2ObjectKey(
+      supabase,
+      profile,
+      objectKey,
+      "upload",
+    );
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.error }, { status: authz.status });
+    }
+
+    const result = await createUploadUrl(
+      objectKey,
+      body.contentType || "image/webp",
+    );
+    return NextResponse.json(result);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Upload failed";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

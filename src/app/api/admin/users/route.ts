@@ -1,0 +1,262 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { AppRole } from "@/lib/auth/roles";
+import type { AppUser, SettingsShopRef } from "@/features/settings-system/types";
+
+async function requireAdmin() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+
+  const { data: profile } = await supabase
+    .from("user_profiles")
+    .select("role, is_active, deleted_at")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!profile || profile.role !== "admin" || !profile.is_active || profile.deleted_at) {
+    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  }
+  return { user, supabase };
+}
+
+function asShop(value: unknown): SettingsShopRef | null {
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object") return null;
+  const shop = row as SettingsShopRef;
+  if (!shop.id || !shop.name_en) return null;
+  return shop;
+}
+
+function asRole(value: unknown): AppRole {
+  return value === "admin" ? "admin" : "store_user";
+}
+
+export async function GET() {
+  try {
+    const gate = await requireAdmin();
+    if ("error" in gate && gate.error) return gate.error;
+
+    const admin = createAdminClient();
+    const { data: profiles, error } = await admin
+      .from("user_profiles")
+      .select(
+        `id, role, assigned_store_id, is_active, preferred_lang, full_name, deleted_at,
+         store:stores!user_profiles_assigned_store_id_fkey(id, store_code, name_en, name_ar)`,
+      )
+      .is("deleted_at", null)
+      .order("full_name", { ascending: true });
+
+    if (error) throw error;
+
+    const { data: authData, error: authError } = await admin.auth.admin.listUsers({
+      perPage: 1000,
+    });
+    if (authError) throw authError;
+
+    const emailById = new Map((authData.users ?? []).map((u) => [u.id, u.email ?? ""]));
+
+    const users: AppUser[] = (profiles ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        email: emailById.get(String(r.id)) ?? "",
+        full_name: r.full_name ? String(r.full_name) : null,
+        role: asRole(r.role),
+        assigned_store_id: r.assigned_store_id ? String(r.assigned_store_id) : null,
+        is_active: Boolean(r.is_active),
+        preferred_lang: r.preferred_lang === "ar" ? "ar" : "en",
+        deleted_at: r.deleted_at ? String(r.deleted_at) : null,
+        store: asShop(r.store),
+      };
+    });
+
+    return NextResponse.json({ users });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to list users";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const gate = await requireAdmin();
+    if ("error" in gate && gate.error) return gate.error;
+
+    const body = (await request.json()) as {
+      email?: string;
+      password?: string;
+      full_name?: string;
+      role?: string;
+      assigned_store_id?: string | null;
+      preferred_lang?: string;
+      is_active?: boolean;
+    };
+
+    const email = (body.email ?? "").trim().toLowerCase();
+    const password = body.password ?? "";
+    const fullName = (body.full_name ?? "").trim();
+    const role: AppRole = body.role === "admin" ? "admin" : "store_user";
+    const preferredLang = body.preferred_lang === "ar" ? "ar" : "en";
+    const isActive = body.is_active !== false;
+    const storeId =
+      role === "store_user" && body.assigned_store_id
+        ? String(body.assigned_store_id)
+        : null;
+
+    if (!email || !password || password.length < 8 || !fullName) {
+      return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+    }
+    if (role === "store_user" && !storeId) {
+      return NextResponse.json({ error: "Store required" }, { status: 400 });
+    }
+
+    const admin = createAdminClient();
+    const { data: created, error: createError } = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    });
+    if (createError || !created.user) {
+      return NextResponse.json(
+        { error: createError?.message ?? "Could not create auth user" },
+        { status: 400 },
+      );
+    }
+
+    const { data: profile, error: profileError } = await admin
+      .from("user_profiles")
+      .upsert({
+        id: created.user.id,
+        role,
+        assigned_store_id: storeId,
+        is_active: isActive,
+        preferred_lang: preferredLang,
+        full_name: fullName,
+        deleted_at: null,
+      })
+      .select(
+        `id, role, assigned_store_id, is_active, preferred_lang, full_name, deleted_at,
+         store:stores!user_profiles_assigned_store_id_fkey(id, store_code, name_en, name_ar)`,
+      )
+      .single();
+
+    if (profileError) {
+      await admin.auth.admin.deleteUser(created.user.id);
+      throw profileError;
+    }
+
+    const r = profile as Record<string, unknown>;
+    const user: AppUser = {
+      id: String(r.id),
+      email,
+      full_name: fullName,
+      role: asRole(r.role),
+      assigned_store_id: r.assigned_store_id ? String(r.assigned_store_id) : null,
+      is_active: Boolean(r.is_active),
+      preferred_lang: r.preferred_lang === "ar" ? "ar" : "en",
+      deleted_at: null,
+      store: asShop(r.store),
+    };
+
+    return NextResponse.json({ user });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to create user";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const gate = await requireAdmin();
+    if ("error" in gate && gate.error) return gate.error;
+
+    const body = (await request.json()) as {
+      id?: string;
+      full_name?: string;
+      role?: string;
+      assigned_store_id?: string | null;
+      preferred_lang?: string;
+      is_active?: boolean;
+      password?: string;
+      archive?: boolean;
+    };
+
+    const id = body.id?.trim();
+    if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+
+    const admin = createAdminClient();
+
+    if (body.archive) {
+      const { error } = await admin
+        .from("user_profiles")
+        .update({ deleted_at: new Date().toISOString(), is_active: false })
+        .eq("id", id)
+        .is("deleted_at", null);
+      if (error) throw error;
+      return NextResponse.json({ ok: true });
+    }
+
+    const role: AppRole = body.role === "admin" ? "admin" : "store_user";
+    const storeId =
+      role === "store_user" && body.assigned_store_id
+        ? String(body.assigned_store_id)
+        : null;
+    const fullName = (body.full_name ?? "").trim();
+    if (!fullName) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+    if (role === "store_user" && !storeId) {
+      return NextResponse.json({ error: "Store required" }, { status: 400 });
+    }
+
+    if (body.password && body.password.length >= 8) {
+      const { error: pwError } = await admin.auth.admin.updateUserById(id, {
+        password: body.password,
+      });
+      if (pwError) {
+        return NextResponse.json({ error: pwError.message }, { status: 400 });
+      }
+    }
+
+    const { data: profile, error: profileError } = await admin
+      .from("user_profiles")
+      .update({
+        full_name: fullName,
+        role,
+        assigned_store_id: storeId,
+        preferred_lang: body.preferred_lang === "ar" ? "ar" : "en",
+        is_active: body.is_active !== false,
+      })
+      .eq("id", id)
+      .is("deleted_at", null)
+      .select(
+        `id, role, assigned_store_id, is_active, preferred_lang, full_name, deleted_at,
+         store:stores!user_profiles_assigned_store_id_fkey(id, store_code, name_en, name_ar)`,
+      )
+      .single();
+
+    if (profileError) throw profileError;
+
+    const { data: authUser } = await admin.auth.admin.getUserById(id);
+    const r = profile as Record<string, unknown>;
+    const user: AppUser = {
+      id: String(r.id),
+      email: authUser.user?.email ?? "",
+      full_name: r.full_name ? String(r.full_name) : null,
+      role: asRole(r.role),
+      assigned_store_id: r.assigned_store_id ? String(r.assigned_store_id) : null,
+      is_active: Boolean(r.is_active),
+      preferred_lang: r.preferred_lang === "ar" ? "ar" : "en",
+      deleted_at: r.deleted_at ? String(r.deleted_at) : null,
+      store: asShop(r.store),
+    };
+
+    return NextResponse.json({ user });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to update user";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

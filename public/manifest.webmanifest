@@ -1,0 +1,23 @@
+{
+  "name": "ShehryBiz",
+  "short_name": "ShehryBiz",
+  "description": "Master your business and team in one simple app",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A1624",
+  "theme_color": "#0A1624",
+  "icons": [
+    {
+      "src": "/brand/app-icon.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/app-icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { updateSession } from "@/lib/supabase/middleware";
+import {
+  homePathForRole,
+  isAdminPath,
+  isStorePath,
+} from "@/lib/auth/redirects";
+import type { AppRole } from "@/lib/auth/roles";
+
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  const hasSupabaseEnv =
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!hasSupabaseEnv) {
+    if (pathname === "/") {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    return NextResponse.next();
+  }
+
+  const { supabase, user, getResponse } = await updateSession(request);
+
+  const isPublic =
+    pathname === "/login" ||
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/favicon");
+
+  if (!user) {
+    if (pathname === "/" || isAdminPath(pathname) || isStorePath(pathname)) {
+      return redirectWithSession(request, getResponse(), "/login");
+    }
+    return getResponse();
+  }
+
+  const { data: profile } = await supabase
+    .from("user_profiles")
+    .select("role, is_active")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (!profile || !profile.is_active) {
+    await supabase.auth.signOut();
+    return redirectWithSession(request, getResponse(), "/login", "inactive");
+  }
+
+  const role = profile.role as AppRole;
+  const home = homePathForRole(role);
+
+  if (pathname === "/" || pathname === "/login") {
+    return redirectWithSession(request, getResponse(), home);
+  }
+
+  // Store users MUST be blocked from all Admin routes
+  if (role === "store_user" && isAdminPath(pathname)) {
+    return redirectWithSession(request, getResponse(), "/home");
+  }
+
+  if (role === "admin" && isStorePath(pathname)) {
+    return redirectWithSession(request, getResponse(), "/dashboard");
+  }
+
+  if (!isPublic && !isAdminPath(pathname) && !isStorePath(pathname)) {
+    if (pathname.startsWith("/api/")) {
+      return getResponse();
+    }
+  }
+
+  return getResponse();
+}
+
+function redirectWithSession(
+  request: NextRequest,
+  supabaseResponse: NextResponse,
+  pathname: string,
+  error?: string,
+) {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  url.search = "";
+  if (error) url.searchParams.set("error", error);
+
+  const redirectResponse = NextResponse.redirect(url);
+  for (const cookie of supabaseResponse.headers.getSetCookie()) {
+    redirectResponse.headers.append("set-cookie", cookie);
+  }
+  return redirectResponse;
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
+};

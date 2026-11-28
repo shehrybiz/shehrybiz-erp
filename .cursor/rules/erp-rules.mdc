@@ -1,0 +1,38 @@
+---
+description: Core architecture, design system, security (RLS), and strict role rules for Multi-Store Business ERP
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Project Core Rules (ShehryBiz — Multi-Store Saudi Business ERP)
+
+## 1. Tech Stack & Storage
+- Framework: Next.js (App Router, TypeScript), Tailwind CSS, shadcn/ui.
+- Database & Auth: Supabase PostgreSQL with strict Row Level Security (RLS).
+- File/Image Storage: Cloudflare R2 (Private Bucket ONLY, Presigned URLs via Supabase Edge Function). NEVER store Base64 images in Postgres; store only R2 object keys. Auto-compress images client-side to WebP (<60KB passport/shop photo, <150KB Iqama/Baladiya/Vehicle docs/receipts) and delete old R2 keys when renewed cards are uploaded.
+- Email & Monthly Backups: Google Workspace Gmail SMTP & Google Drive Backups folder.
+- Printing & Exports: 100% Client-side (`@react-pdf/renderer`, `react-to-print`, `xlsx`).
+
+## 2. Design System & Bilingual RTL/LTR
+- Brand: **ShehryBiz** (`شهري بزنس`); tagline `Master your business and team in one simple app`. Assets in `public/brand/` (app icon, full brand mark).
+- Palette: Primary Navy `#152C5B`, Emerald `#0F9D58`, Gold `#D4AF37`, Silver `#C0C7D1`, Ink `#141820` (login), Canvas `#F8FAFC`, White Cards `#FFFFFF`, Borders `#E2E8F0`, `rounded-xl`.
+- Typography: `Inter` (English LTR) with `tabular-nums` for all money/numbers; `Cairo` or `IBM Plex Sans Arabic` when switched to Arabic (RTL).
+- 1-Click Language Toggle (`عربي` / `EN`) in top header everywhere; Arabic MUST mirror layout to full RTL.
+- Mobile touch targets must be at least 44px height.
+
+## 3. Strict Role & UI Separation
+- NO public sign-up on Login Page (Admin creates users via Settings -> Users using server/Edge Function without logging out).
+- **Admin (Windows Desktop):** Collapsible sidebar (11 pages: Dashboard, Employees, Shops, Vehicles, Sales, Billing, Expenses, Stakeholders, Expiry Alerts, Approvals, Settings) + Universal Output Toolbar (Print, PDF, Excel) on every page.
+- **Store User / Manager (Mobile):** NEVER render dashboard charts, notifications/alerts, or print/export buttons. Home screen MUST be ONLY a 2x4 grid of 8 large icon tiles: Daily Sales, Add Bill, Expenses, Cash Handover, Add Employee, Update Cards, Salary Advance, Transfer/Status.
+
+## 4. Strict Data Privacy & Business Rules
+- `employee_salaries`, `monthly_payrolls`, `stakeholders`, `stakeholder_transactions`, `audit_logs`, `institution_settings`: STRICT Admin-only RLS. Store users must NEVER see or edit salary.
+- `tax_companies`: Full details are STRICTLY Admin-only. Store users on Add Bill can only search by Company ID/Name via secure RPC or quick-add a new company.
+- Billing Payment Methods: STRICTLY 4 options only (`Card`, `Cash`, `Transfer`, `Credit`). Track `unpaid`/`partial`/`paid` for `Credit`.
+- Sales Payment Methods: Separate display for Cash, Mada, Visa, Mastercard, Amex, Transfer with configurable Commission % + 15% VAT on Commission. Daily Sales uses auto server date and auto-locks for users after submit.
+- Stakeholders: NO percentages anywhere (fixed amount ledger only).
+- Expiry Alert 4-Color Rule (Admin only): Red (`<0d` Expired), Orange (`0–3d`), Yellow (`4–15d`), Green (`>15d`).
+- Employee Card View: Active badge, Passport Photo, Big Bold Full Name, Auto ID, Mobile, and EXACTLY 6 icon buttons (1. WhatsApp, 2. Email, 3. Edit, 4. Full Details, 5. ID Card [Admin], 6. Soft-Delete with Warning [Admin]).
+- Shop Card View: Shop Photo, Big Bold Name, Auto Shop ID, Category badge, clickable Google Maps link + Edit, Full Details, Soft-Delete with Warning.
+- Soft-Delete (`deleted_at`) everywhere; log all changes in `audit_logs`.
+- Printing (Admin only): CR80 ID Card ONLY (`85.6 × 54 mm`, NO A4 sheet); Address Labels support A4 33-Label (`70 × 25.4 mm`, 3×11) & Thermal Roll with Highlighted English Name; All reports/profiles support Letterhead Top/Bottom mm margins + centered large low-opacity company logo watermark.
