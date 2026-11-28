@@ -128,6 +128,7 @@ export async function runScheduleDispatcher(
 
   const parts: string[] = [];
   const childResults: RunJobResult[] = [];
+  let idempotencyFailed = false;
 
   for (const child of due) {
     try {
@@ -138,6 +139,7 @@ export async function runScheduleDispatcher(
     } catch (error) {
       const message = error instanceof Error ? error.message : "idempotency check failed";
       parts.push(`${child}: idempotency error (${message})`);
+      idempotencyFailed = true;
       continue;
     }
 
@@ -149,7 +151,7 @@ export async function runScheduleDispatcher(
   if (childResults.length === 0) {
     return {
       job,
-      status: "ok",
+      status: idempotencyFailed ? "failed" : "ok",
       detail: `Schedule ${clock.date} ${String(clock.hour).padStart(2, "0")}:00 — ${parts.join("; ")}.`,
       logged: true,
     };
@@ -163,6 +165,7 @@ export async function runScheduleDispatcher(
 
   let status = "ok";
   if (anyFailed) status = "failed";
+  else if (idempotencyFailed) status = "partial";
   else if (anyPartial) status = "partial";
   else if (allSkipped) status = "skipped";
 

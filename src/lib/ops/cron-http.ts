@@ -37,18 +37,23 @@ export async function handleCronOpsRequest(request: Request): Promise<NextRespon
   let bodyJob: string | null = null;
   if (request.method === "POST") {
     try {
-      const body = (await request.json()) as { job?: string };
-      bodyJob = body.job ?? null;
+      const body: unknown = await request.json();
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+      }
+      const job = (body as { job?: unknown }).job;
+      if (job !== undefined && typeof job !== "string") {
+        return NextResponse.json({ error: "Invalid job value" }, { status: 400 });
+      }
+      bodyJob = job ?? null;
     } catch {
-      bodyJob = null;
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
   }
 
-  if (
-    bodyJob &&
-    !CRON_JOBS.includes(bodyJob as CronJobName) &&
-    !new URL(request.url).searchParams.get("job")
-  ) {
+  const queryJob = new URL(request.url).searchParams.get("job")?.trim();
+  const explicitJob = queryJob || bodyJob;
+  if (explicitJob && !CRON_JOBS.includes(explicitJob as CronJobName)) {
     return NextResponse.json(
       { error: `Unknown job. Use one of: ${CRON_JOBS.join(", ")}` },
       { status: 400 },

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import {
   EXPORT_LIST_CAP,
   normalizeListPage,
@@ -189,14 +190,17 @@ export async function softDeleteStakeholder(id: string): Promise<void> {
 
 export async function listTransactions(stakeholderId: string): Promise<StakeholderTxn[]> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("stakeholder_transactions")
-    .select(txnColumns)
-    .eq("stakeholder_id", stakeholderId)
-    .order("txn_date", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map((row) => asTxn(row as Record<string, unknown>));
+  const data = await fetchAllPages(async (from, to) =>
+    await supabase
+      .from("stakeholder_transactions")
+      .select(txnColumns)
+      .eq("stakeholder_id", stakeholderId)
+      .order("txn_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
+  return data.map((row) => asTxn(row as Record<string, unknown>));
 }
 
 export async function addTransaction(input: StakeholderTxnInput): Promise<StakeholderTxn> {

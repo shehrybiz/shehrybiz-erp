@@ -41,8 +41,15 @@ function asInstitution(row: Record<string, unknown>): InstitutionSettings {
 }
 
 async function parseJson<T>(response: Response): Promise<T> {
-  const body = (await response.json()) as T & { error?: string };
+  const body = (await response.json()) as T & {
+    error?: string;
+    profileUpdated?: boolean;
+    passwordUpdated?: boolean;
+  };
   if (!response.ok) {
+    if (body.profileUpdated && body.passwordUpdated === false) {
+      throw new Error(`profile_updated:${body.error || "Password update failed"}`);
+    }
     throw new Error(body.error || `Request failed (${response.status})`);
   }
   return body;
@@ -163,6 +170,14 @@ export async function updateSalesMethodSettings(
   id: string,
   input: { commission_rate: number; apply_commission_vat: boolean; is_active: boolean },
 ): Promise<SalesMethodSettings> {
+  if (
+    !Number.isFinite(input.commission_rate) ||
+    input.commission_rate < 0 ||
+    input.commission_rate > 100
+  ) {
+    throw new Error("invalid_commission_rate");
+  }
+
   const supabase = createClient();
   const { data, error } = await supabase
     .from("sales_payment_methods")

@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useLanguage } from "@/contexts/language-context";
-import { currentExpenseDate, saveExpense } from "./api";
+import { PhotoField } from "@/components/media/photo-field";
+import { deleteR2Object, uploadEntityImage } from "@/lib/r2/upload-client";
+import { currentExpenseDate, saveExpense, updateExpenseReceipt } from "./api";
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_METHODS,
@@ -15,10 +17,6 @@ import { categoryLabel, methodLabel } from "./labels";
 
 const fieldClass =
   "min-h-11 w-full rounded-xl border border-[var(--erp-border)] bg-white px-3 text-base text-slate-900 outline-none ring-[var(--erp-primary)] focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-900";
-
-function shopLabel(shop: ShopRef): string {
-  return shop.store_code ? `${shop.store_code} · ${shop.name_en}` : shop.name_en;
-}
 
 export function ExpenseFormDialog({
   expense,
@@ -35,7 +33,7 @@ export function ExpenseFormDialog({
   onClose: () => void;
   onSaved: (expense: Expense) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, dir } = useLanguage();
   const [storeId, setStoreId] = useState(fixedStoreId ?? expense?.store_id ?? shops[0]?.id ?? "");
   const [category, setCategory] = useState<ExpenseCategory>(expense?.category ?? "Other");
   const [method, setMethod] = useState<ExpensePaymentMethod>(
@@ -44,8 +42,25 @@ export function ExpenseFormDialog({
   const [expenseDate, setExpenseDate] = useState(expense?.expense_date ?? "");
   const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
   const [notes, setNotes] = useState(expense?.notes ?? "");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [pendingReceiptExpense, setPendingReceiptExpense] = useState<Expense | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  async function uploadReceipt(saved: Expense, file: File): Promise<Expense> {
+    const key = await uploadEntityImage({
+      file,
+      prefix: "receipts",
+      entityId: saved.id,
+      filename: `receipt-${Date.now()}.webp`,
+      preset: "document",
+    });
+    const updated = await updateExpenseReceipt(saved.id, key);
+    if (!fixedStoreId && saved.receipt_key && saved.receipt_key !== key) {
+      await deleteR2Object(saved.receipt_key);
+    }
+    return updated;
+  }
 
   useEffect(() => {
     if (expenseDate) return;
@@ -64,6 +79,26 @@ export function ExpenseFormDialog({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (pendingReceiptExpense) {
+      if (!receiptFile) {
+        setError(t.expenses.receiptRequired);
+        return;
+      }
+      setSaving(true);
+      setError(null);
+      try {
+        const saved = await uploadReceipt(pendingReceiptExpense, receiptFile);
+        setPendingReceiptExpense(null);
+        setReceiptFile(null);
+        onSaved(saved);
+      } catch {
+        setError(t.expenses.receiptError);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (!storeId) {
       setError(t.expenses.shopRequired);
       return;
@@ -76,6 +111,7 @@ export function ExpenseFormDialog({
 
     setSaving(true);
     setError(null);
+    let expenseSaved = false;
     try {
       const saved = await saveExpense(
         {
@@ -88,9 +124,20 @@ export function ExpenseFormDialog({
         },
         expense?.id,
       );
-      onSaved(saved);
+      expenseSaved = true;
+      if (!receiptFile) {
+        onSaved(saved);
+        return;
+      }
+
+      setPendingReceiptExpense(saved);
+      const savedWithReceipt = await uploadReceipt(saved, receiptFile);
+      setPendingReceiptExpense(null);
+      setReceiptFile(null);
+      onSaved(savedWithReceipt);
     } catch {
-      setError(t.expenses.saveError);
+      setError(expenseSaved ? t.expenses.receiptError : t.expenses.saveError);
+    } finally {
       setSaving(false);
     }
   }
@@ -113,20 +160,30 @@ export function ExpenseFormDialog({
         </h2>
 
         <div className="mt-4 space-y-3">
-          <p className="text-sm text-slate-500">{t.expenses.receiptPending}</p>
+          <PhotoField
+            objectKey={pendingReceiptExpense?.receipt_key ?? expense?.receipt_key}
+            pendingFile={receiptFile}
+            onPick={setReceiptFile}
+            preset="document"
+            label={t.expenses.receipt}
+            pendingLabel={t.expenses.receiptPending}
+            uploadLabel={t.expenses.receiptUpload}
+            changeLabel={t.expenses.receiptChange}
+          />
 
           <label className="block space-y-1.5">
             <span className="text-sm font-semibold text-slate-900">{t.expenses.shop}</span>
             <select
               required
-              disabled={Boolean(fixedStoreId) || Boolean(expense)}
+              disabled={Boolean(fixedStoreId) || Boolean(expense) || Boolean(pendingReceiptExpense)}
               value={storeId}
               onChange={(event) => setStoreId(event.target.value)}
               className={fieldClass}
             >
               {shops.map((shop) => (
                 <option key={shop.id} value={shop.id}>
-                  {shopLabel(shop)}
+                  {shop.store_code ? `${shop.store_code} · ` : ""}
+                  {dir === "rtl" && shop.name_ar ? shop.name_ar : shop.name_en}
                 </option>
               ))}
             </select>
@@ -137,7 +194,7 @@ export function ExpenseFormDialog({
             <input
               type="date"
               required={!lockDateToToday}
-              disabled={lockDateToToday}
+              disabled={lockDateToToday || Boolean(pendingReceiptExpense)}
               value={expenseDate}
               onChange={(event) => setExpenseDate(event.target.value)}
               className={`${fieldClass} tabular-nums`}
@@ -148,6 +205,7 @@ export function ExpenseFormDialog({
             <span className="text-sm font-medium text-slate-700">{t.expenses.category}</span>
             <select
               value={category}
+              disabled={Boolean(pendingReceiptExpense)}
               onChange={(event) => setCategory(event.target.value as ExpenseCategory)}
               className={fieldClass}
             >
@@ -163,6 +221,7 @@ export function ExpenseFormDialog({
             <span className="text-sm font-medium text-slate-700">{t.expenses.method}</span>
             <select
               value={method}
+              disabled={Boolean(pendingReceiptExpense)}
               onChange={(event) => setMethod(event.target.value as ExpensePaymentMethod)}
               className={fieldClass}
             >
@@ -180,6 +239,7 @@ export function ExpenseFormDialog({
               required
               inputMode="decimal"
               value={amount}
+              disabled={Boolean(pendingReceiptExpense)}
               onChange={(event) => setAmount(event.target.value)}
               className={`${fieldClass} tabular-nums`}
             />
@@ -189,6 +249,7 @@ export function ExpenseFormDialog({
             <span className="text-sm font-medium text-slate-700">{t.expenses.notes}</span>
             <textarea
               value={notes}
+              disabled={Boolean(pendingReceiptExpense)}
               onChange={(event) => setNotes(event.target.value)}
               rows={3}
               className="w-full rounded-xl border border-[var(--erp-border)] bg-white px-3 py-2 text-base outline-none ring-[var(--erp-primary)] focus:ring-2"
@@ -215,7 +276,11 @@ export function ExpenseFormDialog({
             disabled={saving}
             className="min-h-11 rounded-xl bg-[var(--erp-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
           >
-            {saving ? t.common.loading : t.expenses.save}
+            {saving
+              ? t.common.loading
+              : pendingReceiptExpense
+                ? t.expenses.retryReceipt
+                : t.expenses.save}
           </button>
         </div>
       </form>

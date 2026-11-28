@@ -43,7 +43,7 @@ export function CommissionsPanel() {
 
   async function onSave(row: EditorRow) {
     const rate = Number(row.rateText);
-    if (!Number.isFinite(rate) || rate < 0) {
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
       setError(t.settings.commissionInvalid);
       return;
     }
@@ -104,7 +104,10 @@ export function CommissionsPanel() {
                 <label className="block space-y-1.5">
                   <span className="text-sm font-medium text-slate-700">{t.settings.commissionRate}</span>
                   <input
-                    inputMode="decimal"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
                     value={row.rateText}
                     onChange={(event) => patch(row.id, { rateText: event.target.value })}
                     className={fieldClass}

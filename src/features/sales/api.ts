@@ -184,6 +184,14 @@ export async function saveDay(input: {
   lock: boolean;
   existingId?: string;
 }): Promise<{ sale: DailySale; alreadyRecorded: boolean }> {
+  const amounts = input.methods.map((method) => input.amounts[method.id] ?? 0);
+  if (
+    amounts.some((amount) => !Number.isFinite(amount) || amount < 0) ||
+    !amounts.some((amount) => amount > 0)
+  ) {
+    throw new Error("invalid_sale_amounts");
+  }
+
   const supabase = createClient();
   const lines = amountsToLines(input.amounts, input.methods);
   const summed = sumLines(

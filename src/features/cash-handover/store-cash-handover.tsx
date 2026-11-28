@@ -35,6 +35,7 @@ export function StoreCashHandover() {
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [slipFile, setSlipFile] = useState<File | null>(null);
+  const [pendingSlipHandoverId, setPendingSlipHandoverId] = useState<string | null>(null);
 
   async function reload(assigned: ShopRef, handoverDate: string) {
     const summary = await getCashRecon(assigned.id, handoverDate);
@@ -69,6 +70,35 @@ export function StoreCashHandover() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!shop) return;
+
+    if (pendingSlipHandoverId) {
+      if (!slipFile) {
+        setError(t.cashHandover.slipRequired);
+        return;
+      }
+      setSaving(true);
+      setError(null);
+      try {
+        const key = await uploadEntityImage({
+          file: slipFile,
+          prefix: "cash-handovers",
+          entityId: pendingSlipHandoverId,
+          filename: "slip.webp",
+          preset: "document",
+        });
+        await updateHandoverSlip(pendingSlipHandoverId, key);
+        setPendingSlipHandoverId(null);
+        setSlipFile(null);
+        setSuccess(t.cashHandover.success);
+        await reload(shop, date);
+      } catch {
+        setError(t.cashHandover.slipError);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     const parsed = Number(amount);
     if (!Number.isFinite(parsed) || parsed <= 0) {
       setError(t.cashHandover.amountRequired);
@@ -86,6 +116,7 @@ export function StoreCashHandover() {
         notes,
       });
       if (slipFile) {
+        setPendingSlipHandoverId(saved.id);
         try {
           const key = await uploadEntityImage({
             file: slipFile,
@@ -101,6 +132,7 @@ export function StoreCashHandover() {
           setSaving(false);
           return;
         }
+        setPendingSlipHandoverId(null);
       }
       setAmount("");
       setNotes("");
@@ -180,6 +212,7 @@ export function StoreCashHandover() {
                 <span className="text-sm font-medium text-slate-700">{t.cashHandover.type}</span>
                 <select
                   value={handoverType}
+                  disabled={saving || Boolean(pendingSlipHandoverId)}
                   onChange={(event) => setHandoverType(event.target.value as HandoverType)}
                   className={fieldClass}
                 >
@@ -194,6 +227,7 @@ export function StoreCashHandover() {
                   required
                   inputMode="decimal"
                   value={amount}
+                  disabled={saving || Boolean(pendingSlipHandoverId)}
                   onChange={(event) => setAmount(event.target.value)}
                   className={`${fieldClass} tabular-nums`}
                 />
@@ -203,6 +237,7 @@ export function StoreCashHandover() {
                 <span className="text-sm font-medium text-slate-700">{t.cashHandover.notes}</span>
                 <textarea
                   value={notes}
+                  disabled={saving || Boolean(pendingSlipHandoverId)}
                   onChange={(event) => setNotes(event.target.value)}
                   rows={3}
                   className="w-full rounded-xl border border-[var(--erp-border)] bg-white px-3 py-2 text-base text-slate-900 outline-none ring-[var(--erp-primary)] focus:ring-2"
@@ -214,7 +249,7 @@ export function StoreCashHandover() {
                 pendingFile={slipFile}
                 onPick={setSlipFile}
                 preset="document"
-                label={t.cashHandover.slip}
+                label={pendingSlipHandoverId ? t.cashHandover.pendingSlip : t.cashHandover.slip}
                 pendingLabel={t.cashHandover.slipPending}
                 uploadLabel={t.cashHandover.slipUpload}
                 changeLabel={t.cashHandover.slipChange}
@@ -239,7 +274,11 @@ export function StoreCashHandover() {
                 disabled={saving}
                 className="flex min-h-11 w-full items-center justify-center rounded-xl bg-[var(--erp-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {saving ? t.common.loading : t.cashHandover.submit}
+                {saving
+                  ? t.common.loading
+                  : pendingSlipHandoverId
+                    ? t.cashHandover.retrySlip
+                    : t.cashHandover.submit}
               </button>
             </form>
 

@@ -12,7 +12,7 @@ import {
   quickAddTaxCompany,
   searchTaxCompanies,
 } from "./api";
-import { defaultStatusForMethod, money, recomputeFromExcl, round2 } from "./calc";
+import { billAmountsMatch, defaultStatusForMethod, money, recomputeFromExcl, round2 } from "./calc";
 import { decodeQrFromImageFile, decodeQrFromVideo } from "./qr-scan";
 import type { BillPaymentMethod, ShopRef, TaxCompanyHit } from "./types";
 import { amountExclFromTotal, decodeZatcaQr } from "./zatca";
@@ -44,17 +44,21 @@ export function StoreAddBill() {
   const [total, setTotal] = useState("");
   const [zatcaRaw, setZatcaRaw] = useState<string | null>(null);
   const [duplicateWarn, setDuplicateWarn] = useState(false);
+  const [duplicateLookupFailed, setDuplicateLookupFailed] = useState(false);
 
   const [scanning, setScanning] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimer = useRef<number | null>(null);
+  const cameraRequest = useRef(0);
+  const mounted = useRef(true);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    mounted.current = true;
     let active = true;
     const dateId = window.setTimeout(() => {
       if (active) setBillDate(formatRiyadhDate());
@@ -73,6 +77,7 @@ export function StoreAddBill() {
       });
     return () => {
       active = false;
+      mounted.current = false;
       window.clearTimeout(dateId);
       stopCamera();
     };
@@ -111,10 +116,16 @@ export function StoreAddBill() {
     let active = true;
     findDuplicateBillNumber(company.id, billNumber)
       .then((dup) => {
-        if (active) setDuplicateWarn(dup);
+        if (active) {
+          setDuplicateWarn(dup);
+          setDuplicateLookupFailed(false);
+        }
       })
       .catch(() => {
-        if (active) setDuplicateWarn(false);
+        if (active) {
+          setDuplicateWarn(false);
+          setDuplicateLookupFailed(true);
+        }
       });
     return () => {
       active = false;
@@ -122,42 +133,62 @@ export function StoreAddBill() {
   }, [company?.id, billNumber]);
 
   function stopCamera() {
+    cameraRequest.current += 1;
     if (scanTimer.current) {
       window.clearInterval(scanTimer.current);
       scanTimer.current = null;
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    setScanning(false);
+    if (mounted.current) setScanning(false);
   }
 
   async function startCamera() {
     setError(null);
+    const requestId = ++cameraRequest.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false,
       });
+      if (!mounted.current || requestId !== cameraRequest.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       setScanning(true);
       requestAnimationFrame(() => {
+        if (!mounted.current || requestId !== cameraRequest.current) return;
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
-        void video.play();
+        void video.play().catch(() => {
+          if (mounted.current && requestId === cameraRequest.current) {
+            setError(t.billing.cameraError);
+            stopCamera();
+          }
+        });
       });
       scanTimer.current = window.setInterval(() => {
         const video = videoRef.current;
         if (!video) return;
         void decodeQrFromVideo(video).then((raw) => {
+          if (!mounted.current || requestId !== cameraRequest.current) return;
           if (!raw) return;
           applyZatca(raw);
           stopCamera();
+        }).catch(() => {
+          if (mounted.current && requestId === cameraRequest.current) {
+            setError(t.billing.cameraError);
+            stopCamera();
+          }
         });
       }, 500);
     } catch {
-      setError(t.billing.cameraError);
-      stopCamera();
+      if (mounted.current && requestId === cameraRequest.current) {
+        setError(t.billing.cameraError);
+        stopCamera();
+      }
     }
   }
 
@@ -242,6 +273,7 @@ export function StoreAddBill() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     if (!shop) return;
     if (!company) {
       setError(t.billing.companyRequired);
@@ -250,15 +282,42 @@ export function StoreAddBill() {
     const exclN = Number(excl);
     const taxN = Number(tax);
     const totalN = Number(total);
-    if (!Number.isFinite(exclN) || exclN < 0 || !Number.isFinite(totalN) || totalN <= 0) {
+    if (!Number.isFinite(exclN) || !Number.isFinite(taxN) || taxN < 0) {
       setError(t.billing.amountRequired);
       return;
+    }
+    if (!billAmountsMatch(exclN, taxN, totalN)) {
+      setError(t.billing.amountMismatch);
+      return;
+    }
+
+    if (duplicateLookupFailed && company && billNumber.trim()) {
+      try {
+        const duplicate = await findDuplicateBillNumber(company.id, billNumber);
+        setDuplicateWarn(duplicate);
+        setDuplicateLookupFailed(false);
+      } catch {
+        setError(t.billing.duplicateCheckFailed);
+        return;
+      }
     }
 
     setSaving(true);
     setError(null);
     setSuccess(null);
     try {
+      if (billNumber.trim()) {
+        try {
+          const duplicate = await findDuplicateBillNumber(company.id, billNumber);
+          setDuplicateWarn(duplicate);
+          setDuplicateLookupFailed(false);
+        } catch {
+          setDuplicateLookupFailed(true);
+          setError(t.billing.duplicateCheckFailed);
+          return;
+        }
+      }
+
       const saved = await createBill({
         storeId: shop.id,
         companyId: company.id,
@@ -282,10 +341,12 @@ export function StoreAddBill() {
       setZatcaRaw(null);
       setCompany(null);
       setCompanyQuery("");
+      setDuplicateWarn(false);
+      setDuplicateLookupFailed(false);
       setPaymentMethod("Cash");
-      setSaving(false);
     } catch {
       setError(t.billing.saveError);
+    } finally {
       setSaving(false);
     }
   }
@@ -365,6 +426,7 @@ export function StoreAddBill() {
                   setCompanyQuery(next);
                   setCompany(null);
                   setDuplicateWarn(false);
+                  setDuplicateLookupFailed(false);
                   if (!next.trim()) setHits([]);
                 }}
                 placeholder={t.billing.companySearchHint}
@@ -444,12 +506,16 @@ export function StoreAddBill() {
                 onChange={(event) => {
                   setBillNumber(event.target.value);
                   setDuplicateWarn(false);
+                  setDuplicateLookupFailed(false);
                 }}
                 className={fieldClass}
               />
             </label>
             {showDuplicateWarn && (
               <p className="text-sm text-amber-700">{t.billing.duplicateBill}</p>
+            )}
+            {duplicateLookupFailed && (
+              <p role="alert" className="text-sm text-red-700">{t.billing.duplicateCheckFailed}</p>
             )}
 
             <label className="block space-y-1.5">

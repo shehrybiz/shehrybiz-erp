@@ -1,6 +1,7 @@
 import { listExpiryAlerts } from "@/features/alerts-approvals/alerts-api";
 import { getCashRecon } from "@/features/cash-handover/api";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import {
   computeLiveVat,
   emptySales,
@@ -34,13 +35,16 @@ function shopLabel(shop: ShopOption, preferAr: boolean): string {
 
 export async function listShops(): Promise<ShopOption[]> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("stores")
-    .select("id, store_code, name_en, name_ar")
-    .is("deleted_at", null)
-    .order("store_code", { ascending: true });
-  if (error) throw error;
-  return (data ?? []) as ShopOption[];
+  const rows = await fetchAllPages(async (from, to) =>
+    await supabase
+      .from("stores")
+      .select("id, store_code, name_en, name_ar")
+      .is("deleted_at", null)
+      .order("store_code", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  return rows as ShopOption[];
 }
 
 export async function loadSidebarBadges(): Promise<{ expiry: number; pending: number }> {
@@ -61,15 +65,16 @@ async function sumSales(
   storeId?: string | null,
 ): Promise<SalesTotals> {
   const supabase = createClient();
-  let query = supabase
-    .from("daily_sales")
-    .select("total_gross, total_commission, total_commission_vat, total_net")
-    .gte("sale_date", fromDate)
-    .lte("sale_date", toDate);
-  if (storeId) query = query.eq("store_id", storeId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []).reduce<SalesTotals>(
+  const data = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("daily_sales")
+      .select("total_gross, total_commission, total_commission_vat, total_net")
+      .gte("sale_date", fromDate)
+      .lte("sale_date", toDate);
+    if (storeId) query = query.eq("store_id", storeId);
+    return await query.order("id", { ascending: true }).range(from, to);
+  });
+  return data.reduce<SalesTotals>(
     (acc, row) => ({
       gross: round2(acc.gross + num(row.total_gross)),
       commission: round2(acc.commission + num(row.total_commission)),
@@ -86,16 +91,17 @@ async function sumExpenses(
   storeId?: string | null,
 ): Promise<number> {
   const supabase = createClient();
-  let query = supabase
-    .from("expenses")
-    .select("amount")
-    .is("deleted_at", null)
-    .gte("expense_date", fromDate)
-    .lte("expense_date", toDate);
-  if (storeId) query = query.eq("store_id", storeId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return round2((data ?? []).reduce((sum, row) => sum + num(row.amount), 0));
+  const data = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("expenses")
+      .select("amount")
+      .is("deleted_at", null)
+      .gte("expense_date", fromDate)
+      .lte("expense_date", toDate);
+    if (storeId) query = query.eq("store_id", storeId);
+    return await query.order("id", { ascending: true }).range(from, to);
+  });
+  return round2(data.reduce((sum, row) => sum + num(row.amount), 0));
 }
 
 async function sumBillsAndCredit(
@@ -104,19 +110,20 @@ async function sumBillsAndCredit(
   storeId?: string | null,
 ): Promise<{ total: number; taxTotal: number; credit: CreditCounts }> {
   const supabase = createClient();
-  let query = supabase
-    .from("bills")
-    .select("total_amount, tax_amount, payment_method, payment_status, paid_amount")
-    .gte("bill_date", fromDate)
-    .lte("bill_date", toDate);
-  if (storeId) query = query.eq("store_id", storeId);
-  const { data, error } = await query;
-  if (error) throw error;
+  const data = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("bills")
+      .select("total_amount, tax_amount, payment_method, payment_status, paid_amount")
+      .gte("bill_date", fromDate)
+      .lte("bill_date", toDate);
+    if (storeId) query = query.eq("store_id", storeId);
+    return await query.order("id", { ascending: true }).range(from, to);
+  });
 
   const credit: CreditCounts = { unpaid: 0, partial: 0, paid: 0, unpaidAmount: 0 };
   let total = 0;
   let taxTotal = 0;
-  for (const row of data ?? []) {
+  for (const row of data) {
     total = round2(total + num(row.total_amount));
     taxTotal = round2(taxTotal + num(row.tax_amount));
     if (row.payment_method === "Credit") {
@@ -138,19 +145,20 @@ async function sumBillsAndCredit(
 
 async function peopleCounts(storeId?: string | null): Promise<PeopleCounts> {
   const supabase = createClient();
-  let query = supabase
-    .from("employees")
-    .select("employment_status, approval_status, is_external")
-    .is("deleted_at", null);
-  if (storeId) query = query.eq("store_id", storeId);
-  const { data, error } = await query;
-  if (error) throw error;
+  const data = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("employees")
+      .select("employment_status, approval_status, is_external")
+      .is("deleted_at", null);
+    if (storeId) query = query.eq("store_id", storeId);
+    return await query.order("id", { ascending: true }).range(from, to);
+  });
 
   let active = 0;
   let inactive = 0;
   let external = 0;
   let pendingApprovals = 0;
-  for (const row of data ?? []) {
+  for (const row of data) {
     if (row.approval_status === "pending") pendingApprovals += 1;
     if (row.is_external) external += 1;
     if (row.employment_status === "active") active += 1;
@@ -190,25 +198,30 @@ async function paymentMethodTotals(
   storeId?: string | null,
 ): Promise<PaymentMethodTotal[]> {
   const supabase = createClient();
-  const { data: methods, error: methodError } = await supabase
-    .from("sales_payment_methods")
-    .select("id, name");
-  if (methodError) throw methodError;
+  const methods = await fetchAllPages(async (from, to) =>
+    await supabase
+      .from("sales_payment_methods")
+      .select("id, name")
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
   const idToKey = new Map<string, ReturnType<typeof normalizePaymentMethodName>>();
   for (const method of methods ?? []) {
     idToKey.set(String(method.id), normalizePaymentMethodName(String(method.name)));
   }
 
-  let salesQuery = supabase
-    .from("daily_sales")
-    .select("id")
-    .gte("sale_date", fromDate)
-    .lte("sale_date", toDate);
-  if (storeId) salesQuery = salesQuery.eq("store_id", storeId);
-  const { data: sales, error: salesError } = await salesQuery;
-  if (salesError) throw salesError;
-  const saleIds = (sales ?? []).map((row) => String(row.id));
+  const sales = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("daily_sales")
+      .select("id")
+      .gte("sale_date", fromDate)
+      .lte("sale_date", toDate)
+      .order("id", { ascending: true });
+    if (storeId) query = query.eq("store_id", storeId);
+    return await query.range(from, to);
+  });
+  const saleIds = sales.map((row) => String(row.id));
 
   const totals = new Map(
     PAYMENT_METHOD_ORDER.map((key) => [
@@ -219,20 +232,26 @@ async function paymentMethodTotals(
 
   if (saleIds.length === 0) return [...totals.values()];
 
-  const { data: lines, error: lineError } = await supabase
-    .from("daily_sale_breakdowns")
-    .select("payment_method_id, gross_amount, commission_amount, commission_vat, net_amount")
-    .in("daily_sale_id", saleIds);
-  if (lineError) throw lineError;
-
-  for (const line of lines ?? []) {
-    const key = idToKey.get(String(line.payment_method_id));
-    if (!key) continue;
-    const current = totals.get(key)!;
-    current.gross = round2(current.gross + num(line.gross_amount));
-    current.commission = round2(current.commission + num(line.commission_amount));
-    current.commissionVat = round2(current.commissionVat + num(line.commission_vat));
-    current.net = round2(current.net + num(line.net_amount));
+  for (let index = 0; index < saleIds.length; index += 250) {
+    const ids = saleIds.slice(index, index + 250);
+    const lines = await fetchAllPages(async (from, to) =>
+      await supabase
+        .from("daily_sale_breakdowns")
+        .select("payment_method_id, gross_amount, commission_amount, commission_vat, net_amount")
+        .in("daily_sale_id", ids)
+        .order("daily_sale_id", { ascending: true })
+        .order("payment_method_id", { ascending: true })
+        .range(from, to),
+    );
+    for (const line of lines) {
+      const key = idToKey.get(String(line.payment_method_id));
+      if (!key) continue;
+      const current = totals.get(key)!;
+      current.gross = round2(current.gross + num(line.gross_amount));
+      current.commission = round2(current.commission + num(line.commission_amount));
+      current.commissionVat = round2(current.commissionVat + num(line.commission_vat));
+      current.net = round2(current.net + num(line.net_amount));
+    }
   }
 
   return PAYMENT_METHOD_ORDER.map((key) => totals.get(key)!);
@@ -248,42 +267,49 @@ async function shopMaps(
   lockedToday: Map<string, boolean>;
 }> {
   const supabase = createClient();
-  let salesQuery = supabase
-    .from("daily_sales")
-    .select("store_id, total_gross, sale_date, is_locked")
-    .gte("sale_date", fromDate)
-    .lte("sale_date", toDate);
-  if (storeId) salesQuery = salesQuery.eq("store_id", storeId);
-
-  let expensesQuery = supabase
-    .from("expenses")
-    .select("store_id, amount")
-    .is("deleted_at", null)
-    .gte("expense_date", fromDate)
-    .lte("expense_date", toDate);
-  if (storeId) expensesQuery = expensesQuery.eq("store_id", storeId);
-
-  const [salesRes, expensesRes] = await Promise.all([salesQuery, expensesQuery]);
-  if (salesRes.error) throw salesRes.error;
-  if (expensesRes.error) throw expensesRes.error;
+  const [salesData, expensesData, locks] = await Promise.all([
+    fetchAllPages(async (from, to) => {
+      let query = supabase
+        .from("daily_sales")
+        .select("store_id, total_gross, sale_date, is_locked")
+        .gte("sale_date", fromDate)
+        .lte("sale_date", toDate);
+      if (storeId) query = query.eq("store_id", storeId);
+      return await query.order("id", { ascending: true }).range(from, to);
+    }),
+    fetchAllPages(async (from, to) => {
+      let query = supabase
+        .from("expenses")
+        .select("store_id, amount")
+        .is("deleted_at", null)
+        .gte("expense_date", fromDate)
+        .lte("expense_date", toDate);
+      if (storeId) query = query.eq("store_id", storeId);
+      return await query.order("id", { ascending: true }).range(from, to);
+    }),
+    fetchAllPages(async (from, to) => {
+      let query = supabase
+        .from("daily_sales")
+        .select("store_id, is_locked")
+        .eq("sale_date", toDate);
+      if (storeId) query = query.eq("store_id", storeId);
+      return await query.order("id", { ascending: true }).range(from, to);
+    }),
+  ]);
 
   const sales = new Map<string, number>();
   const lockedToday = new Map<string, boolean>();
-  for (const row of salesRes.data ?? []) {
+  for (const row of salesData) {
     const id = String(row.store_id);
     sales.set(id, round2((sales.get(id) ?? 0) + num(row.total_gross)));
   }
 
-  let lockQuery = supabase.from("daily_sales").select("store_id, is_locked").eq("sale_date", toDate);
-  if (storeId) lockQuery = lockQuery.eq("store_id", storeId);
-  const { data: locks, error: lockError } = await lockQuery;
-  if (lockError) throw lockError;
-  for (const row of locks ?? []) {
+  for (const row of locks) {
     lockedToday.set(String(row.store_id), Boolean(row.is_locked));
   }
 
   const expenses = new Map<string, number>();
-  for (const row of expensesRes.data ?? []) {
+  for (const row of expensesData) {
     const id = String(row.store_id);
     expenses.set(id, round2((expenses.get(id) ?? 0) + num(row.amount)));
   }

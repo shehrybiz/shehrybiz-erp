@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/contexts/language-context";
 import {
   getAssignedShopId,
-  listStoreEmployees,
+  listStatusEmployees,
   listTransferShops,
   listTransfersForStore,
   transferEmployee,
@@ -37,18 +37,31 @@ export function StoreTransferStatus() {
   const [saved, setSaved] = useState(false);
 
   async function reload(currentStoreId: string) {
-    const [people, shopRows, rows] = await Promise.all([
-      listStoreEmployees(currentStoreId),
+    const [statusPeople, shopRows, rows] = await Promise.all([
+      listStatusEmployees(currentStoreId),
       listTransferShops(),
       listTransfersForStore(currentStoreId),
     ]);
-    setEmployees(people);
+    setEmployees(statusPeople);
     setShops(shopRows);
     setHistory(rows);
     setEmployeeId((current) => {
-      const next = people.some((person) => person.id === current) ? current : people[0]?.id || "";
-      const person = people.find((row) => row.id === next);
-      setStatus(person?.employment_status === "inactive" ? "inactive" : "active");
+      const candidates = statusPeople.filter(
+        (person) =>
+          person.employment_status === "active" ||
+          person.employment_status === "inactive",
+      );
+      const next = candidates.some((person) => person.id === current)
+        ? current
+        : candidates[0]?.id || statusPeople[0]?.id || "";
+      const person = statusPeople.find((row) => row.id === next);
+      setStatus(
+        person?.employment_status === "inactive"
+          ? "inactive"
+          : person?.employment_status === "terminated"
+            ? "terminated"
+            : "active",
+      );
       return next;
     });
     const other = shopRows.find((shop) => shop.id !== currentStoreId);
@@ -94,8 +107,40 @@ export function StoreTransferStatus() {
     return employee.employee_code ? `${employee.employee_code} · ${name}` : name;
   }
 
+  function changeMode(nextMode: "transfer" | "status") {
+    setMode(nextMode);
+    const candidates =
+      nextMode === "transfer"
+        ? employees.filter(
+            (person) =>
+              person.employment_status === "active" ||
+              person.employment_status === "inactive",
+          )
+        : employees;
+    const selected = candidates.find((person) => person.id === employeeId) ?? candidates[0];
+    if (selected) {
+      setEmployeeId(selected.id);
+      setStatus(
+        selected.employment_status === "inactive"
+          ? "inactive"
+          : selected.employment_status === "terminated"
+            ? "terminated"
+            : "active",
+      );
+    }
+  }
+
   async function onSubmit() {
     if (!storeId || !employeeId) return;
+    const selectedEmployee = employees.find((person) => person.id === employeeId);
+    if (
+      mode === "transfer" &&
+      selectedEmployee?.employment_status !== "active" &&
+      selectedEmployee?.employment_status !== "inactive"
+    ) {
+      setError(t.transfers.noTransferEligible);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -147,7 +192,7 @@ export function StoreTransferStatus() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => setMode("transfer")}
+            onClick={() => changeMode("transfer")}
             className={`min-h-11 flex-1 rounded-xl border px-3 text-sm font-semibold ${
               mode === "transfer"
                 ? "border-[var(--erp-primary)] bg-[var(--erp-primary)] text-white"
@@ -158,7 +203,7 @@ export function StoreTransferStatus() {
           </button>
           <button
             type="button"
-            onClick={() => setMode("status")}
+            onClick={() => changeMode("status")}
             className={`min-h-11 flex-1 rounded-xl border px-3 text-sm font-semibold ${
               mode === "status"
                 ? "border-[var(--erp-primary)] bg-[var(--erp-primary)] text-white"
@@ -179,22 +224,38 @@ export function StoreTransferStatus() {
           <div className="space-y-4">
             <label className="block space-y-1.5">
               <span className="text-sm font-medium text-slate-700">{t.transfers.employee}</span>
-              <select
+              {mode === "transfer" && !employees.some((person) =>
+                person.employment_status === "active" || person.employment_status === "inactive",
+              ) ? (
+                <p className="text-sm text-slate-500">{t.transfers.noTransferEligible}</p>
+              ) : <select
                 value={employeeId}
                 onChange={(event) => {
                   const next = event.target.value;
                   setEmployeeId(next);
                   const person = employees.find((row) => row.id === next);
-                  setStatus(person?.employment_status === "inactive" ? "inactive" : "active");
+                  setStatus(
+                    person?.employment_status === "inactive"
+                      ? "inactive"
+                      : person?.employment_status === "terminated"
+                        ? "terminated"
+                        : "active",
+                  );
                 }}
                 className={fieldClass}
               >
-                {employees.map((employee) => (
+                {employees
+                  .filter((employee) =>
+                    mode === "status" ||
+                    employee.employment_status === "active" ||
+                    employee.employment_status === "inactive",
+                  )
+                  .map((employee) => (
                   <option key={employee.id} value={employee.id}>
                     {employeeLabel(employee)}
                   </option>
-                ))}
-              </select>
+                  ))}
+              </select>}
             </label>
 
             {mode === "transfer" ? (

@@ -29,12 +29,9 @@ export function AutomationScaffoldPanel() {
         fetch("/api/admin/automation/run"),
       ]);
       setAutomation(logs);
-      if (statusRes.ok) {
-        const body = (await statusRes.json()) as { jobs?: JobMeta[] };
-        setJobs(body.jobs ?? []);
-      } else {
-        setJobs([]);
-      }
+      if (!statusRes.ok) throw new Error("Could not load automation settings");
+      const body = (await statusRes.json()) as { jobs?: JobMeta[] };
+      setJobs(body.jobs ?? []);
     } catch {
       setError(t.settings.automationLoadError);
     } finally {

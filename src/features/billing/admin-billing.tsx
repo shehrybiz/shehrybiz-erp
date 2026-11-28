@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { riyadhToday } from "@/lib/expiry";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import {
   getVatSummary,
@@ -78,6 +79,13 @@ function CompaniesTab() {
   const [archive, setArchive] = useState<TaxCompany | null>(null);
   const [exportRows, setExportRows] = useState<TaxCompany[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
@@ -117,40 +125,47 @@ function CompaniesTab() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listTaxCompaniesForExport({ q: query })
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [query, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, query, exportTick]);
 
-  useRegisterPageExport(() => ({
-    title: t.billing.tabCompanies,
-    filename: "tax-companies",
-    columns: [
-      { key: "code", header: t.billing.companySearch },
-      { key: "name", header: t.billing.nameEn },
-      { key: "taxId", header: t.billing.taxId },
-      { key: "phone", header: t.billing.phone },
-      { key: "email", header: t.billing.email },
-    ],
-    rows: exportRows.map((row) => ({
-      code: row.company_code,
-      name: row.name_en,
-      taxId: row.tax_id,
-      phone: row.phone,
-      email: row.email,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.billing.tabCompanies,
+      filename: "tax-companies",
+      columns: [
+        { key: "code", header: t.billing.companySearch },
+        { key: "name", header: t.billing.nameEn },
+        { key: "taxId", header: t.billing.taxId },
+        { key: "phone", header: t.billing.phone },
+        { key: "email", header: t.billing.email },
+      ],
+      rows: exportRows.map((row) => ({
+        code: row.company_code,
+        name: row.name_en,
+        taxId: row.tax_id,
+        phone: row.phone,
+        email: row.email,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">
@@ -276,6 +291,13 @@ function BillsTab() {
   const [creditBill, setCreditBill] = useState<Bill | null>(null);
   const [exportRows, setExportRows] = useState<Bill[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -310,46 +332,53 @@ function BillsTab() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listBillsForExport({ storeId: storeId || undefined })
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [storeId]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, storeId]);
 
-  useRegisterPageExport(() => ({
-    title: t.billing.tabBills,
-    filename: "bills",
-    columns: [
-      { key: "code", header: t.billing.billNumber },
-      { key: "date", header: t.billing.billDate },
-      { key: "shop", header: t.billing.shop },
-      { key: "company", header: t.billing.companySearch },
-      { key: "total", header: t.billing.total },
-      { key: "method", header: t.billing.paymentMethod },
-      { key: "status", header: t.billing.paymentStatus },
-      { key: "paid", header: t.billing.paidAmount },
-    ],
-    rows: exportRows.map((bill) => ({
-      code: bill.bill_code,
-      date: bill.bill_date,
-      shop: bill.store?.name_en ?? "",
-      company: bill.company?.name_en ?? "",
-      total: money(bill.total_amount),
-      method: bill.payment_method,
-      status: bill.payment_status,
-      paid: money(bill.paid_amount),
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.billing.tabBills,
+      filename: "bills",
+      columns: [
+        { key: "code", header: t.billing.billNumber },
+        { key: "date", header: t.billing.billDate },
+        { key: "shop", header: t.billing.shop },
+        { key: "company", header: t.billing.companySearch },
+        { key: "total", header: t.billing.total },
+        { key: "method", header: t.billing.paymentMethod },
+        { key: "status", header: t.billing.paymentStatus },
+        { key: "paid", header: t.billing.paidAmount },
+      ],
+      rows: exportRows.map((bill) => ({
+        code: bill.bill_code,
+        date: bill.bill_date,
+        shop: bill.store?.name_en ?? "",
+        company: bill.company?.name_en ?? "",
+        total: money(bill.total_amount),
+        method: bill.payment_method,
+        status: bill.payment_status,
+        paid: money(bill.paid_amount),
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">
@@ -548,11 +577,16 @@ function CreditDialog({
 
 function VatTab() {
   const { t } = useLanguage();
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [quarter, setQuarter] = useState<VatQuarter>(
-    (Math.floor(now.getMonth() / 3) + 1) as VatQuarter,
-  );
+  const [defaultPeriod] = useState(() => {
+    const today = riyadhToday();
+    const month = Number(today.slice(5, 7));
+    return {
+      year: Number(today.slice(0, 4)),
+      quarter: (Math.floor((month - 1) / 3) + 1) as VatQuarter,
+    };
+  });
+  const [year, setYear] = useState(defaultPeriod.year);
+  const [quarter, setQuarter] = useState<VatQuarter>(defaultPeriod.quarter);
   const [storeId, setStoreId] = useState("");
   const [shops, setShops] = useState<ShopRef[]>([]);
   const [summary, setSummary] = useState<VatSummary | null>(null);
@@ -621,7 +655,7 @@ function VatTab() {
           <input
             type="number"
             value={year}
-            onChange={(event) => setYear(Number(event.target.value) || now.getFullYear())}
+            onChange={(event) => setYear(Number(event.target.value) || defaultPeriod.year)}
             className={`${fieldClass} tabular-nums`}
           />
         </label>

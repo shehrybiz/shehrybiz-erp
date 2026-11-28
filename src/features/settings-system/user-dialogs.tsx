@@ -91,8 +91,18 @@ export function UserFormDialog({
             is_active: active,
           });
       onSaved(saved);
-    } catch {
-      setError(user ? t.settings.saveError : t.settings.createError);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "";
+      setError(
+        message.startsWith("profile_updated:")
+          ? t.settings.profileUpdatedPasswordFailed.replace(
+              "{error}",
+              message.slice("profile_updated:".length),
+            )
+          : user
+            ? t.settings.saveError
+            : t.settings.createError,
+      );
       setSaving(false);
     }
   }

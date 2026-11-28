@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AdminReconPanel } from "@/features/cash-handover/admin-recon-panel";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import {
   currentSaleDate,
@@ -29,6 +29,13 @@ export function AdminSales() {
   const [editor, setEditor] = useState<DailySale | "new" | null>(null);
   const [exportRows, setExportRows] = useState<DailySale[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
@@ -53,21 +60,24 @@ export function AdminSales() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listSalesForExport()
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, exportTick]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -91,28 +101,32 @@ export function AdminSales() {
     });
   }, [exportRows, query]);
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.sales,
-    filename: "sales",
-    columns: [
-      { key: "date", header: t.sales.date },
-      { key: "shop", header: t.sales.shop },
-      { key: "gross", header: t.sales.gross },
-      { key: "commission", header: t.sales.commission },
-      { key: "vat", header: t.sales.commissionVat },
-      { key: "net", header: t.sales.net },
-      { key: "status", header: t.sales.status },
-    ],
-    rows: exportVisible.map((sale) => ({
-      date: sale.sale_date,
-      shop: sale.store?.name_en ?? "",
-      gross: money(sale.total_gross),
-      commission: money(sale.total_commission),
-      vat: money(sale.total_commission_vat),
-      net: money(sale.total_net),
-      status: sale.is_locked ? t.sales.statusLocked : t.sales.statusOpen,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.sales,
+      filename: "sales",
+      columns: [
+        { key: "date", header: t.sales.date },
+        { key: "shop", header: t.sales.shop },
+        { key: "gross", header: t.sales.gross },
+        { key: "commission", header: t.sales.commission },
+        { key: "vat", header: t.sales.commissionVat },
+        { key: "net", header: t.sales.net },
+        { key: "status", header: t.sales.status },
+      ],
+      rows: exportVisible.map((sale) => ({
+        date: sale.sale_date,
+        shop: sale.store?.name_en ?? "",
+        gross: money(sale.total_gross),
+        commission: money(sale.total_commission),
+        vat: money(sale.total_commission_vat),
+        net: money(sale.total_net),
+        status: sale.is_locked ? t.sales.statusLocked : t.sales.statusOpen,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">

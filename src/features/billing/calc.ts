@@ -25,6 +25,18 @@ export function recomputeFromExcl(excl: number): { tax: number; total: number } 
   return { tax, total: totalFromExcl(excl, tax) };
 }
 
+export function billAmountsMatch(excl: number, tax: number, total: number): boolean {
+  return (
+    Number.isFinite(excl) &&
+    Number.isFinite(tax) &&
+    Number.isFinite(total) &&
+    excl >= 0 &&
+    tax >= 0 &&
+    total > 0 &&
+    round2(excl + tax) === round2(total)
+  );
+}
+
 export function quarterDateRange(year: number, quarter: VatQuarter): { from: string; to: string } {
   const startMonth = (quarter - 1) * 3 + 1;
   const endMonth = startMonth + 2;

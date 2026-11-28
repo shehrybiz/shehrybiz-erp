@@ -1,5 +1,6 @@
 import { daysUntil, expiryTone, TONE_ORDER } from "@/lib/expiry";
 import { EXPORT_LIST_CAP, sliceForExport, type ListExportResult } from "@/lib/list-page";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/client";
 import type { ExpiryAlertItem } from "./alerts-types";
 
@@ -37,29 +38,37 @@ function pushDoc(
 export async function listExpiryAlerts(): Promise<ExpiryAlertItem[]> {
   const supabase = createClient();
   const [employees, shops, vehicles] = await Promise.all([
-    supabase
-      .from("employees")
-      .select("id, employee_code, name_en, name_ar, saudi_id_expiry, baladiya_expiry")
-      .is("deleted_at", null),
-    supabase
-      .from("stores")
-      .select("id, store_code, name_en, name_ar, cr_expiry, license_expiry, rent_expiry")
-      .is("deleted_at", null),
-    supabase
-      .from("vehicles")
-      .select(
-        "id, plate_en, plate_ar, model, istimara_expiry, insurance_expiry, fahas_expiry, operating_card_expiry",
-      )
-      .is("deleted_at", null),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("employees")
+        .select("id, employee_code, name_en, name_ar, saudi_id_expiry, baladiya_expiry")
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("stores")
+        .select("id, store_code, name_en, name_ar, cr_expiry, license_expiry, rent_expiry")
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("vehicles")
+        .select(
+          "id, plate_en, plate_ar, model, istimara_expiry, insurance_expiry, fahas_expiry, operating_card_expiry",
+        )
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   ]);
-
-  if (employees.error) throw employees.error;
-  if (shops.error) throw shops.error;
-  if (vehicles.error) throw vehicles.error;
 
   const items: ExpiryAlertItem[] = [];
 
-  for (const row of employees.data ?? []) {
+  for (const row of employees) {
     const label = String(row.name_en);
     pushDoc(items, {
       entityKind: "employee",
@@ -81,7 +90,7 @@ export async function listExpiryAlerts(): Promise<ExpiryAlertItem[]> {
     });
   }
 
-  for (const row of shops.data ?? []) {
+  for (const row of shops) {
     const label = String(row.name_en);
     const base = {
       entityKind: "shop" as const,
@@ -103,7 +112,7 @@ export async function listExpiryAlerts(): Promise<ExpiryAlertItem[]> {
     });
   }
 
-  for (const row of vehicles.data ?? []) {
+  for (const row of vehicles) {
     const label = String(row.plate_en || row.plate_ar || row.model || row.id);
     const base = {
       entityKind: "vehicle" as const,

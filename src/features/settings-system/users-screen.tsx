@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { listShopsForUsers, listUsers, listUsersForExport } from "./api";
 import { UserArchiveDialog, UserFormDialog } from "./user-dialogs";
@@ -20,6 +20,13 @@ export function UsersScreen() {
   const [archive, setArchive] = useState<AppUser | null>(null);
   const [exportRows, setExportRows] = useState<AppUser[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
@@ -43,21 +50,24 @@ export function UsersScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listUsersForExport()
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, exportTick]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -79,24 +89,28 @@ export function UsersScreen() {
     );
   }, [exportRows, query]);
 
-  useRegisterPageExport(() => ({
-    title: t.settings.title,
-    filename: "users",
-    columns: [
-      { key: "name", header: t.settings.fullName },
-      { key: "email", header: t.settings.email },
-      { key: "role", header: t.settings.role },
-      { key: "shop", header: t.settings.shop },
-      { key: "active", header: t.settings.active },
-    ],
-    rows: exportVisible.map((user) => ({
-      name: user.full_name ?? "",
-      email: user.email,
-      role: user.role === "admin" ? t.settings.roleAdmin : t.settings.roleStore,
-      shop: user.store?.name_en ?? "",
-      active: user.is_active ? t.settings.active : t.settings.inactive,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.settings.title,
+      filename: "users",
+      columns: [
+        { key: "name", header: t.settings.fullName },
+        { key: "email", header: t.settings.email },
+        { key: "role", header: t.settings.role },
+        { key: "shop", header: t.settings.shop },
+        { key: "active", header: t.settings.active },
+      ],
+      rows: exportVisible.map((user) => ({
+        name: user.full_name ?? "",
+        email: user.email,
+        role: user.role === "admin" ? t.settings.roleAdmin : t.settings.roleStore,
+        shop: user.store?.name_en ?? "",
+        active: user.is_active ? t.settings.active : t.settings.inactive,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">

@@ -12,5 +12,6 @@ export type ExportTable = {
 
 export type PageExportHandlers = {
   getTable?: () => ExportTable | null;
+  hasError?: () => boolean;
   print?: () => void;
 };

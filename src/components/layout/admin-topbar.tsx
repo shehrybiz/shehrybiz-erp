@@ -66,7 +66,11 @@ export function AdminTopbar({ title }: { title: string }) {
       </div>
       {message ? (
         <p role="status" className="w-full text-sm text-amber-700 dark:text-amber-300">
-          {message === "pdfError" ? t.toolbar.pdfError : t.toolbar.nothing}
+          {message === "pdfError"
+            ? t.toolbar.pdfError
+            : message === "exportError"
+              ? t.common.exportLoadError
+              : t.toolbar.nothing}
         </p>
       ) : null}
     </header>

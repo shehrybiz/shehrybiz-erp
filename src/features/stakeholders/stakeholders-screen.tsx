@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { listShopOptions, listStakeholders, listStakeholdersForExport } from "./api";
 import { LedgerPanel } from "./ledger-panel";
@@ -26,6 +26,13 @@ export function StakeholdersScreen() {
   const [ledger, setLedger] = useState<Stakeholder | null>(null);
   const [exportRows, setExportRows] = useState<Stakeholder[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
@@ -79,21 +86,24 @@ export function StakeholdersScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listStakeholdersForExport({ q: query })
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [query, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, query, exportTick]);
 
   const shopMap = useMemo(() => {
     const map = new Map<string, ShopOption>();
@@ -103,24 +113,28 @@ export function StakeholdersScreen() {
 
   const hasFilters = Boolean(query.trim());
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.stakeholders,
-    filename: "stakeholders",
-    columns: [
-      { key: "name", header: t.stakeholders.nameEn },
-      { key: "role", header: t.stakeholders.role },
-      { key: "phone", header: t.stakeholders.phone },
-      { key: "email", header: t.stakeholders.email },
-      { key: "shops", header: t.stakeholders.stores },
-    ],
-    rows: exportRows.map((row) => ({
-      name: row.name_en,
-      role: row.role ?? "",
-      phone: row.contact_phone ?? "",
-      email: row.contact_email ?? "",
-      shops: row.associated_store_ids.join(", "),
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.stakeholders,
+      filename: "stakeholders",
+      columns: [
+        { key: "name", header: t.stakeholders.nameEn },
+        { key: "role", header: t.stakeholders.role },
+        { key: "phone", header: t.stakeholders.phone },
+        { key: "email", header: t.stakeholders.email },
+        { key: "shops", header: t.stakeholders.stores },
+      ],
+      rows: exportRows.map((row) => ({
+        name: row.name_en,
+        role: row.role ?? "",
+        phone: row.contact_phone ?? "",
+        email: row.contact_email ?? "",
+        shops: row.associated_store_ids.join(", "),
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   function shopNames(ids: string[]): string {
     if (ids.length === 0) return t.stakeholders.noLinkedShops;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Tags } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { LabelsDialog } from "@/features/printing/labels-dialog";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { listShops, listShopsForExport } from "./api";
@@ -17,6 +17,13 @@ export function ShopsScreen() {
   const [shops, setShops] = useState<Shop[]>([]);
   const [exportRows, setExportRows] = useState<Shop[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -65,42 +72,49 @@ export function ShopsScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listShopsForExport({ q: query })
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [query, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, query, exportTick]);
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.shops,
-    filename: "shops",
-    columns: [
-      { key: "code", header: t.shops.code },
-      { key: "name", header: t.shops.nameEn },
-      { key: "category", header: t.shops.category },
-      { key: "cr", header: t.shops.crExpiry },
-      { key: "license", header: t.shops.licenseExpiry },
-      { key: "rent", header: t.shops.rentExpiry },
-    ],
-    rows: exportRows.map((row) => ({
-      code: row.store_code,
-      name: row.name_en,
-      category: row.category,
-      cr: row.cr_expiry,
-      license: row.license_expiry,
-      rent: row.rent_expiry,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.shops,
+      filename: "shops",
+      columns: [
+        { key: "code", header: t.shops.code },
+        { key: "name", header: t.shops.nameEn },
+        { key: "category", header: t.shops.category },
+        { key: "cr", header: t.shops.crExpiry },
+        { key: "license", header: t.shops.licenseExpiry },
+        { key: "rent", header: t.shops.rentExpiry },
+      ],
+      rows: exportRows.map((row) => ({
+        code: row.store_code,
+        name: row.name_en,
+        category: row.category,
+        cr: row.cr_expiry,
+        license: row.license_expiry,
+        rent: row.rent_expiry,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   const hasFilters = Boolean(query.trim());
 

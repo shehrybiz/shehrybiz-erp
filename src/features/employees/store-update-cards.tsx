@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PhotoField } from "@/components/media/photo-field";
@@ -52,6 +52,29 @@ export function StoreUpdateCards() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [cleanupWarning, setCleanupWarning] = useState(false);
+
+  const loadCards = useCallback(
+    async (id: string, stillActive: () => boolean = () => true) => {
+      const state = await getEmployeeCardState(id);
+      if (!stillActive()) return;
+      if (!state) {
+        setError(t.cards.loadError);
+        return;
+      }
+      setCards({
+        saudi_id_expiry: state.saudi_id_expiry ?? "",
+        baladiya_expiry: state.baladiya_expiry ?? "",
+        saudi_id_key: state.saudi_id_key,
+        baladiya_key: state.baladiya_key,
+      });
+      setCleanupWarning(false);
+      setIqamaFile(null);
+      setBaladiyaFile(null);
+      setSaved(false);
+    },
+    [t.cards.loadError],
+  );
 
   useEffect(() => {
     let active = true;
@@ -79,29 +102,12 @@ export function StoreUpdateCards() {
     return () => {
       active = false;
     };
-  }, [t.cards.loadError]);
-
-  async function loadCards(id: string, stillActive = () => true) {
-    const state = await getEmployeeCardState(id);
-    if (!stillActive()) return;
-    if (!state) {
-      setError(t.cards.loadError);
-      return;
-    }
-    setCards({
-      saudi_id_expiry: state.saudi_id_expiry ?? "",
-      baladiya_expiry: state.baladiya_expiry ?? "",
-      saudi_id_key: state.saudi_id_key,
-      baladiya_key: state.baladiya_key,
-    });
-    setIqamaFile(null);
-    setBaladiyaFile(null);
-    setSaved(false);
-  }
+  }, [loadCards, t.cards.loadError]);
 
   async function onPick(id: string) {
     setEmployeeId(id);
     setError(null);
+    setCleanupWarning(false);
     try {
       await loadCards(id);
     } catch {
@@ -124,9 +130,8 @@ export function StoreUpdateCards() {
             file: iqamaFile,
             prefix: "employees",
             entityId: employeeId,
-            filename: "saudi-id.webp",
+            filename: `saudi-id-${Date.now()}.webp`,
             preset: "document",
-            previousKey: cards.saudi_id_key,
           });
         } catch {
           setError(t.cards.photoError);
@@ -140,9 +145,8 @@ export function StoreUpdateCards() {
             file: baladiyaFile,
             prefix: "employees",
             entityId: employeeId,
-            filename: "baladiya.webp",
+            filename: `baladiya-${Date.now()}.webp`,
             preset: "document",
-            previousKey: cards.baladiya_key,
           });
         } catch {
           setError(t.cards.photoError);
@@ -157,6 +161,7 @@ export function StoreUpdateCards() {
         saudi_id_key: saudiKey,
         baladiya_key: baladiyaKey,
       });
+      setCleanupWarning(Boolean(savedCards.cleanup_pending));
       setCards({
         saudi_id_expiry: savedCards.saudi_id_expiry ?? "",
         baladiya_expiry: savedCards.baladiya_expiry ?? "",
@@ -192,6 +197,11 @@ export function StoreUpdateCards() {
       </Link>
       <div className="space-y-4 rounded-xl border border-[var(--erp-border)] bg-white p-4">
         <h1 className="text-xl font-semibold text-slate-900">{t.store.tiles.updateCards}</h1>
+        {cleanupWarning && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {t.cards.cleanupPending}
+          </p>
+        )}
         {loading ? (
           <p className="text-sm text-slate-500">{t.common.loading}</p>
         ) : missingShop ? (

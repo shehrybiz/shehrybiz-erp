@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import type { AppRole } from "@/lib/auth/roles";
 import type { AppUser, SettingsShopRef } from "@/features/settings-system/types";
 
@@ -41,25 +42,34 @@ export async function GET() {
     if ("error" in gate && gate.error) return gate.error;
 
     const admin = createAdminClient();
-    const { data: profiles, error } = await admin
-      .from("user_profiles")
-      .select(
-        `id, role, assigned_store_id, is_active, preferred_lang, full_name, deleted_at,
-         store:stores!user_profiles_assigned_store_id_fkey(id, store_code, name_en, name_ar)`,
-      )
-      .is("deleted_at", null)
-      .order("full_name", { ascending: true });
+    const profiles = await fetchAllPages(async (from, to) =>
+      await admin
+        .from("user_profiles")
+        .select(
+          `id, role, assigned_store_id, is_active, preferred_lang, full_name, deleted_at,
+           store:stores!user_profiles_assigned_store_id_fkey(id, store_code, name_en, name_ar)`,
+        )
+        .is("deleted_at", null)
+        .order("full_name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
 
-    if (error) throw error;
+    const authUsers: { id: string; email?: string }[] = [];
+    for (let page = 1; ; page += 1) {
+      const { data, error: authError } = await admin.auth.admin.listUsers({
+        perPage: 1000,
+        page,
+      });
+      if (authError) throw authError;
+      const rows = data.users ?? [];
+      authUsers.push(...rows);
+      if (rows.length < 1000) break;
+    }
 
-    const { data: authData, error: authError } = await admin.auth.admin.listUsers({
-      perPage: 1000,
-    });
-    if (authError) throw authError;
+    const emailById = new Map(authUsers.map((u) => [u.id, u.email ?? ""]));
 
-    const emailById = new Map((authData.users ?? []).map((u) => [u.id, u.email ?? ""]));
-
-    const users: AppUser[] = (profiles ?? []).map((row) => {
+    const users: AppUser[] = profiles.map((row) => {
       const r = row as Record<string, unknown>;
       return {
         id: String(r.id),
@@ -211,15 +221,12 @@ export async function PATCH(request: Request) {
     if (role === "store_user" && !storeId) {
       return NextResponse.json({ error: "Store required" }, { status: 400 });
     }
-
-    if (body.password && body.password.length >= 8) {
-      const { error: pwError } = await admin.auth.admin.updateUserById(id, {
-        password: body.password,
-      });
-      if (pwError) {
-        return NextResponse.json({ error: pwError.message }, { status: 400 });
-      }
+    if (body.password !== undefined && body.password.length < 8) {
+      return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 });
     }
+
+    const { data: authUserData, error: authUserError } = await admin.auth.admin.getUserById(id);
+    if (authUserError) throw authUserError;
 
     const { data: profile, error: profileError } = await admin
       .from("user_profiles")
@@ -240,11 +247,26 @@ export async function PATCH(request: Request) {
 
     if (profileError) throw profileError;
 
-    const { data: authUser } = await admin.auth.admin.getUserById(id);
+    if (body.password) {
+      const { error: pwError } = await admin.auth.admin.updateUserById(id, {
+        password: body.password,
+      });
+      if (pwError) {
+        return NextResponse.json(
+          {
+            error: pwError.message,
+            profileUpdated: true,
+            passwordUpdated: false,
+          },
+          { status: 400 },
+        );
+      }
+    }
+
     const r = profile as Record<string, unknown>;
     const user: AppUser = {
       id: String(r.id),
-      email: authUser.user?.email ?? "",
+      email: authUserData.user?.email ?? "",
       full_name: r.full_name ? String(r.full_name) : null,
       role: asRole(r.role),
       assigned_store_id: r.assigned_store_id ? String(r.assigned_store_id) : null,

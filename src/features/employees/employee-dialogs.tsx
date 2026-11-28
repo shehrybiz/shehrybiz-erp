@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { PhotoField } from "@/components/media/photo-field";
 import { useLanguage } from "@/contexts/language-context";
-import { uploadEntityImage } from "@/lib/r2/upload-client";
+import { deleteR2Object, uploadEntityImage } from "@/lib/r2/upload-client";
 import {
   archiveEmployee,
   invalidIban,
@@ -159,11 +159,12 @@ export function EmployeeFormDialog({
             file: photoFile,
             prefix: "employees",
             entityId: saved.id,
-            filename: "passport.webp",
+            filename: `passport-${Date.now()}.webp`,
             preset: "passport",
-            previousKey: saved.photo_key,
           });
+          const previousKey = saved.photo_key;
           saved = await updateEmployeePhoto(saved.id, key);
+          if (previousKey && previousKey !== key) await deleteR2Object(previousKey);
         } catch {
           setError(t.employees.photoError);
           setSaving(false);

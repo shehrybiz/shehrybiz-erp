@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { TONE_CLASS, type ExpiryTone } from "@/lib/expiry";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { listExpiryAlerts, listExpiryAlertsForExport } from "./alerts-api";
@@ -22,6 +22,13 @@ export function ExpiryAlertsScreen() {
   const [query, setQuery] = useState("");
   const [exportRows, setExportRows] = useState<ExpiryAlertItem[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
 
   useEffect(() => {
     let active = true;
@@ -42,21 +49,24 @@ export function ExpiryAlertsScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listExpiryAlertsForExport()
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [beginExportLoad, markExportFailed, markExportLoaded]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -112,28 +122,32 @@ export function ExpiryAlertsScreen() {
     return "";
   }
 
-  useRegisterPageExport(() => ({
-    title: t.alerts.title,
-    filename: "expiry-alerts",
-    columns: [
-      { key: "kind", header: t.alerts.colKind },
-      { key: "name", header: t.alerts.colName },
-      { key: "code", header: t.alerts.colCode },
-      { key: "doc", header: t.alerts.colDoc },
-      { key: "expiry", header: t.alerts.colExpiry },
-      { key: "days", header: t.alerts.colDays },
-      { key: "tone", header: t.alerts.colTone },
-    ],
-    rows: exportVisible.map((row) => ({
-      kind: kindLabel(row.entityKind),
-      name: row.entityLabel,
-      code: row.entityCode,
-      doc: docLabel(row.docLabelKey),
-      expiry: row.expiryDate,
-      days: daysLabel(row.days),
-      tone: toneLabel(row.tone),
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.alerts.title,
+      filename: "expiry-alerts",
+      columns: [
+        { key: "kind", header: t.alerts.colKind },
+        { key: "name", header: t.alerts.colName },
+        { key: "code", header: t.alerts.colCode },
+        { key: "doc", header: t.alerts.colDoc },
+        { key: "expiry", header: t.alerts.colExpiry },
+        { key: "days", header: t.alerts.colDays },
+        { key: "tone", header: t.alerts.colTone },
+      ],
+      rows: exportVisible.map((row) => ({
+        kind: kindLabel(row.entityKind),
+        name: row.entityLabel,
+        code: row.entityCode,
+        doc: docLabel(row.docLabelKey),
+        expiry: row.expiryDate,
+        days: daysLabel(row.days),
+        tone: toneLabel(row.tone),
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">

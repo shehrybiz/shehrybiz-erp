@@ -85,6 +85,7 @@ export function SalesEntry({
 
 export function parseAmounts(amounts: Record<string, string>, methods: PaymentMethod[]): Record<string, number> | null {
   const parsed: Record<string, number> = {};
+  let hasPositiveAmount = false;
   for (const method of methods) {
     const raw = (amounts[method.id] ?? "").trim();
     if (!raw) {
@@ -94,8 +95,9 @@ export function parseAmounts(amounts: Record<string, string>, methods: PaymentMe
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) return null;
     parsed[method.id] = value;
+    if (value > 0) hasPositiveAmount = true;
   }
-  return parsed;
+  return hasPositiveAmount ? parsed : null;
 }
 
 export function amountsFromSale(

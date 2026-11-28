@@ -20,6 +20,7 @@ export type EmployeeCardState = {
   saudi_id_expiry: string | null;
   baladiya_key: string | null;
   baladiya_expiry: string | null;
+  cleanup_pending?: boolean;
 };
 
 export type Employee = {

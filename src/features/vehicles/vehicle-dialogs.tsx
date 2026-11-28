@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import { PhotoField } from "@/components/media/photo-field";
 import { useLanguage } from "@/contexts/language-context";
-import { uploadEntityImage } from "@/lib/r2/upload-client";
+import { deleteR2Object, uploadEntityImage } from "@/lib/r2/upload-client";
 import {
   saveVehicle,
   softDeleteVehicle,
@@ -68,11 +68,12 @@ export function VehicleFormDialog({
       file,
       prefix: "vehicles",
       entityId: saved.id,
-      filename: `${kind}.webp`,
+      filename: `${kind}-${Date.now()}.webp`,
       preset: "document",
-      previousKey,
     });
-    return updateVehicleDocKey(saved.id, kind, key);
+    const updated = await updateVehicleDocKey(saved.id, kind, key);
+    if (previousKey && previousKey !== key) await deleteR2Object(previousKey);
+    return updated;
   }
 
   async function onSubmit(event: FormEvent) {
@@ -107,11 +108,12 @@ export function VehicleFormDialog({
             file: photoFile,
             prefix: "vehicles",
             entityId: saved.id,
-            filename: "photo.webp",
+            filename: `photo-${Date.now()}.webp`,
             preset: "passport",
-            previousKey: saved.photo_key,
           });
+          const previousKey = saved.photo_key;
           saved = await updateVehiclePhoto(saved.id, key);
+          if (previousKey && previousKey !== key) await deleteR2Object(previousKey);
         } catch {
           setError(t.vehicles.photoError);
           setSaving(false);

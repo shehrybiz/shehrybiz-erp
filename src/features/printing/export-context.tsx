@@ -25,7 +25,7 @@ type ExportContextValue = {
   exportExcel: () => void;
   exportCsv: () => void;
   busy: boolean;
-  message: "nothing" | "pdfError" | null;
+  message: "nothing" | "pdfError" | "exportError" | null;
   clearMessage: () => void;
 };
 
@@ -35,7 +35,7 @@ export function PageExportProvider({ children }: { children: ReactNode }) {
   const handlersRef = useRef<PageExportHandlers>({});
   const [institution, setInstitution] = useState<InstitutionSettings | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<"nothing" | "pdfError" | null>(null);
+  const [message, setMessage] = useState<"nothing" | "pdfError" | "exportError" | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -74,7 +74,7 @@ export function PageExportProvider({ children }: { children: ReactNode }) {
   const exportCsv = useCallback(() => {
     const table = resolveTable();
     if (!table) {
-      setMessage("nothing");
+      setMessage(handlersRef.current.hasError?.() ? "exportError" : "nothing");
       return;
     }
     downloadCsv(table);
@@ -83,7 +83,7 @@ export function PageExportProvider({ children }: { children: ReactNode }) {
   const exportExcel = useCallback(() => {
     const table = resolveTable();
     if (!table) {
-      setMessage("nothing");
+      setMessage(handlersRef.current.hasError?.() ? "exportError" : "nothing");
       return;
     }
     downloadXlsx(table);
@@ -92,7 +92,7 @@ export function PageExportProvider({ children }: { children: ReactNode }) {
   const exportPdf = useCallback(async () => {
     const table = resolveTable();
     if (!table) {
-      setMessage("nothing");
+      setMessage(handlersRef.current.hasError?.() ? "exportError" : "nothing");
       return;
     }
     setBusy(true);
@@ -132,19 +132,40 @@ export function usePageExport() {
 export function useRegisterPageExport(
   getTable: () => ExportTable | null,
   printFn?: () => void,
+  hasError?: () => boolean,
 ) {
   const { register, unregister } = usePageExport();
   const getTableRef = useRef(getTable);
+  const hasErrorRef = useRef(hasError);
 
   useEffect(() => {
     getTableRef.current = getTable;
+    hasErrorRef.current = hasError;
   });
 
   useEffect(() => {
     register({
       getTable: () => getTableRef.current(),
       print: printFn,
+      hasError: () => hasErrorRef.current?.() ?? false,
     });
     return () => unregister();
   }, [printFn, register, unregister]);
+}
+
+export function useExportLoadState() {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const begin = useCallback(() => setStatus("loading"), []);
+  const loaded = useCallback(() => setStatus("ready"), []);
+  const fail = useCallback(() => setStatus("error"), []);
+  return useMemo(
+    () => ({
+      ready: status === "ready",
+      error: status === "error",
+      begin,
+      loaded,
+      fail,
+    }),
+    [begin, fail, loaded, status],
+  );
 }

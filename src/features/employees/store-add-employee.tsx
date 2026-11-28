@@ -148,7 +148,7 @@ export function StoreAddEmployeeForm() {
             {t.employees.shop}:{" "}
             <span className="font-medium">
               {shop.store_code ? `${shop.store_code} · ` : ""}
-              {shop.name_en}
+              {dir === "rtl" && shop.name_ar ? shop.name_ar : shop.name_en}
             </span>
           </p>
         ) : (

@@ -7,16 +7,25 @@ import {
 } from "@/lib/auth/redirects";
 import type { AppRole } from "@/lib/auth/roles";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const hasSupabaseEnv =
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()) &&
+    Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim());
 
   if (!hasSupabaseEnv) {
     if (pathname === "/") {
       return NextResponse.redirect(new URL("/login", request.url));
+    }
+    if (isAdminPath(pathname) || isStorePath(pathname)) {
+      return new NextResponse("Authentication is not configured.", { status: 503 });
+    }
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Authentication is not configured." },
+        { status: 503 },
+      );
     }
     return NextResponse.next();
   }
@@ -37,11 +46,11 @@ export async function middleware(request: NextRequest) {
 
   const { data: profile } = await supabase
     .from("user_profiles")
-    .select("role, is_active")
+    .select("role, is_active, deleted_at")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile || !profile.is_active) {
+  if (!profile || !profile.is_active || profile.deleted_at) {
     await supabase.auth.signOut();
     return redirectWithSession(request, getResponse(), "/login", "inactive");
   }

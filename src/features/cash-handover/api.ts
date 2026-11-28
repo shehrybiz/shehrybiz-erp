@@ -1,5 +1,6 @@
 import { fetchBusinessDate } from "@/lib/riyadh-date";
 import { createClient } from "@/lib/supabase/client";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import { expectedCash, openingFromHistory, sumAmounts, variance, type PriorDayCash } from "./calc";
 import type {
   CashHandover,
@@ -69,14 +70,16 @@ export async function getAssignedShop(): Promise<ShopRef | null> {
 
 export async function listShops(): Promise<ShopRef[]> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("stores")
-    .select("id, store_code, name_en, name_ar")
-    .is("deleted_at", null)
-    .order("store_code", { ascending: true });
-
-  if (error) throw error;
-  return (data ?? []) as ShopRef[];
+  const data = await fetchAllPages(async (from, to) =>
+    await supabase
+      .from("stores")
+      .select("id, store_code, name_en, name_ar")
+      .is("deleted_at", null)
+      .order("store_code", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  return data as ShopRef[];
 }
 
 export async function listHandovers(filters?: {
@@ -84,17 +87,17 @@ export async function listHandovers(filters?: {
   date?: string;
 }): Promise<CashHandover[]> {
   const supabase = createClient();
-  let query = supabase
-    .from("cash_handovers")
-    .select(handoverColumns)
-    .order("created_at", { ascending: false });
-
-  if (filters?.storeId) query = query.eq("store_id", filters.storeId);
-  if (filters?.date) query = query.eq("handover_date", filters.date);
-
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []).map((row) => asHandover(row as Record<string, unknown>));
+  const data = await fetchAllPages(async (from, to) => {
+    let query = supabase
+      .from("cash_handovers")
+      .select(handoverColumns)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (filters?.storeId) query = query.eq("store_id", filters.storeId);
+    if (filters?.date) query = query.eq("handover_date", filters.date);
+    return await query.range(from, to);
+  });
+  return data.map((row) => asHandover(row as Record<string, unknown>));
 }
 
 async function sumCashSales(storeId: string, date: string): Promise<number> {
@@ -116,53 +119,56 @@ async function sumCashSales(storeId: string, date: string): Promise<number> {
   if (saleError) throw saleError;
   if (!sale) return 0;
 
-  const { data: lines, error: lineError } = await supabase
+  const lines = await fetchAllPages(async (from, to) => await supabase
     .from("daily_sale_breakdowns")
     .select("gross_amount")
     .eq("daily_sale_id", sale.id)
-    .eq("payment_method_id", method.id);
-  if (lineError) throw lineError;
+    .eq("payment_method_id", method.id)
+    .range(from, to));
 
-  return sumAmounts((lines ?? []).map((line) => num(line.gross_amount)));
+  return sumAmounts(lines.map((line) => num(line.gross_amount)));
 }
 
 /** Only Cash expenses reduce the drawer; Card/Transfer must not. */
 async function sumCashExpenses(storeId: string, date: string): Promise<number> {
   const supabase = createClient();
-  const { data, error } = await supabase
+  const data = await fetchAllPages(async (from, to) => await supabase
     .from("expenses")
     .select("amount")
     .eq("store_id", storeId)
     .eq("expense_date", date)
     .eq("payment_method", "Cash")
-    .is("deleted_at", null);
-  if (error) throw error;
-  return sumAmounts((data ?? []).map((row) => num(row.amount)));
+    .is("deleted_at", null)
+    .order("id", { ascending: true })
+    .range(from, to));
+  return sumAmounts(data.map((row) => num(row.amount)));
 }
 
 async function sumCashAdvances(storeId: string, date: string): Promise<number> {
   const supabase = createClient();
-  const { data, error } = await supabase
+  const data = await fetchAllPages(async (from, to) => await supabase
     .from("employee_advances")
     .select("amount")
     .eq("store_id", storeId)
     .eq("advance_date", date)
     .eq("payment_method", "Cash")
-    .is("deleted_at", null);
-  if (error) throw error;
-  return sumAmounts((data ?? []).map((row) => num(row.amount)));
+    .is("deleted_at", null)
+    .order("id", { ascending: true })
+    .range(from, to));
+  return sumAmounts(data.map((row) => num(row.amount)));
 }
 
 async function sumCashBills(storeId: string, date: string): Promise<number> {
   const supabase = createClient();
-  const { data, error } = await supabase
+  const data = await fetchAllPages(async (from, to) => await supabase
     .from("bills")
     .select("total_amount")
     .eq("store_id", storeId)
     .eq("bill_date", date)
-    .eq("payment_method", "Cash");
-  if (error) throw error;
-  return sumAmounts((data ?? []).map((row) => num(row.total_amount)));
+    .eq("payment_method", "Cash")
+    .order("id", { ascending: true })
+    .range(from, to));
+  return sumAmounts(data.map((row) => num(row.total_amount)));
 }
 
 async function priorOpening(storeId: string, date: string): Promise<number> {
@@ -174,35 +180,58 @@ async function priorOpening(storeId: string, date: string): Promise<number> {
     .maybeSingle();
   if (methodError) throw methodError;
 
-  const [salesResult, expenseResult, advanceResult, billResult, handoverResult] = await Promise.all([
-    supabase.from("daily_sales").select("id, sale_date").eq("store_id", storeId).lt("sale_date", date),
-    supabase
-      .from("expenses")
-      .select("expense_date, amount")
-      .eq("store_id", storeId)
-      .eq("payment_method", "Cash")
-      .is("deleted_at", null)
-      .lt("expense_date", date),
-    supabase
-      .from("employee_advances")
-      .select("advance_date, amount")
-      .eq("store_id", storeId)
-      .eq("payment_method", "Cash")
-      .is("deleted_at", null)
-      .lt("advance_date", date),
-    supabase
-      .from("bills")
-      .select("bill_date, total_amount")
-      .eq("store_id", storeId)
-      .eq("payment_method", "Cash")
-      .lt("bill_date", date),
-    supabase.from("cash_handovers").select("handover_date, amount").eq("store_id", storeId).lt("handover_date", date),
+  const [sales, expenses, advances, bills, handovers] = await Promise.all([
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("daily_sales")
+        .select("id, sale_date")
+        .eq("store_id", storeId)
+        .lt("sale_date", date)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("expenses")
+        .select("expense_date, amount")
+        .eq("store_id", storeId)
+        .eq("payment_method", "Cash")
+        .is("deleted_at", null)
+        .lt("expense_date", date)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("employee_advances")
+        .select("advance_date, amount")
+        .eq("store_id", storeId)
+        .eq("payment_method", "Cash")
+        .is("deleted_at", null)
+        .lt("advance_date", date)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("bills")
+        .select("bill_date, total_amount")
+        .eq("store_id", storeId)
+        .eq("payment_method", "Cash")
+        .lt("bill_date", date)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPages(async (from, to) =>
+      await supabase
+        .from("cash_handovers")
+        .select("handover_date, amount")
+        .eq("store_id", storeId)
+        .lt("handover_date", date)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   ]);
-  if (salesResult.error) throw salesResult.error;
-  if (expenseResult.error) throw expenseResult.error;
-  if (advanceResult.error) throw advanceResult.error;
-  if (billResult.error) throw billResult.error;
-  if (handoverResult.error) throw handoverResult.error;
 
   const byDate = new Map<string, PriorDayCash>();
   function day(iso: string): PriorDayCash {
@@ -214,37 +243,42 @@ async function priorOpening(storeId: string, date: string): Promise<number> {
     return created;
   }
 
-  const sales = salesResult.data ?? [];
   const saleIds = sales.map((row) => String(row.id));
   const saleDate = new Map(sales.map((row) => [String(row.id), String(row.sale_date)]));
   if (method && saleIds.length > 0) {
-    const { data: lines, error: lineError } = await supabase
-      .from("daily_sale_breakdowns")
-      .select("daily_sale_id, gross_amount")
-      .in("daily_sale_id", saleIds)
-      .eq("payment_method_id", method.id);
-    if (lineError) throw lineError;
-    for (const line of lines ?? []) {
-      const iso = saleDate.get(String(line.daily_sale_id));
-      if (!iso) continue;
-      const bucket = day(iso);
-      bucket.sales = sumAmounts([bucket.sales, num(line.gross_amount)]);
+    for (let index = 0; index < saleIds.length; index += 250) {
+      const ids = saleIds.slice(index, index + 250);
+      const lines = await fetchAllPages(async (from, to) =>
+        await supabase
+          .from("daily_sale_breakdowns")
+          .select("daily_sale_id, gross_amount")
+          .in("daily_sale_id", ids)
+          .eq("payment_method_id", method.id)
+          .order("daily_sale_id", { ascending: true })
+          .range(from, to),
+      );
+      for (const line of lines) {
+        const iso = saleDate.get(String(line.daily_sale_id));
+        if (!iso) continue;
+        const bucket = day(iso);
+        bucket.sales = sumAmounts([bucket.sales, num(line.gross_amount)]);
+      }
     }
   }
 
-  for (const row of expenseResult.data ?? []) {
+  for (const row of expenses) {
     const bucket = day(String(row.expense_date));
     bucket.expenses = sumAmounts([bucket.expenses, num(row.amount)]);
   }
-  for (const row of advanceResult.data ?? []) {
+  for (const row of advances) {
     const bucket = day(String(row.advance_date));
     bucket.advances = sumAmounts([bucket.advances, num(row.amount)]);
   }
-  for (const row of billResult.data ?? []) {
+  for (const row of bills) {
     const bucket = day(String(row.bill_date));
     bucket.bills = sumAmounts([bucket.bills, num(row.total_amount)]);
   }
-  for (const row of handoverResult.data ?? []) {
+  for (const row of handovers) {
     const bucket = day(String(row.handover_date));
     bucket.handed = sumAmounts([bucket.handed, num(row.amount)]);
   }

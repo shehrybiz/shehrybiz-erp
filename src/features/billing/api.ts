@@ -9,6 +9,7 @@ import {
   type ListPageResult,
 } from "@/lib/list-page";
 import { computeVatReturn } from "@/lib/vat-return";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import {
   defaultPaidAmount,
   defaultStatusForMethod,
@@ -349,6 +350,18 @@ export async function findDuplicateBillNumber(
 }
 
 export async function createBill(input: BillInput): Promise<Bill> {
+  if (
+    !Number.isFinite(input.amountExclTax) ||
+    !Number.isFinite(input.taxAmount) ||
+    !Number.isFinite(input.totalAmount) ||
+    input.amountExclTax < 0 ||
+    input.taxAmount < 0 ||
+    input.totalAmount <= 0 ||
+    round2(input.amountExclTax + input.taxAmount) !== round2(input.totalAmount)
+  ) {
+    throw new Error("invalid_bill_amounts");
+  }
+
   const supabase = createClient();
   const {
     data: { user },
@@ -421,32 +434,37 @@ export async function getVatSummary(input: {
   const supabase = createClient();
   const { from, to } = quarterDateRange(input.year, input.quarter);
 
-  let salesQuery = supabase
-    .from("daily_sales")
-    .select("total_gross, total_commission_vat")
-    .gte("sale_date", from)
-    .lte("sale_date", to);
-  if (input.storeId) salesQuery = salesQuery.eq("store_id", input.storeId);
-
-  let billsQuery = supabase
-    .from("bills")
-    .select("tax_amount")
-    .gte("bill_date", from)
-    .lte("bill_date", to);
-  if (input.storeId) billsQuery = billsQuery.eq("store_id", input.storeId);
-
-  const [salesRes, billsRes] = await Promise.all([salesQuery, billsQuery]);
-  if (salesRes.error) throw salesRes.error;
-  if (billsRes.error) throw billsRes.error;
+  const [sales, bills] = await Promise.all([
+    fetchAllPages(async (fromRow, toRow) => {
+      let query = supabase
+        .from("daily_sales")
+        .select("total_gross, total_commission_vat")
+        .gte("sale_date", from)
+        .lte("sale_date", to)
+        .order("id", { ascending: true });
+      if (input.storeId) query = query.eq("store_id", input.storeId);
+      return await query.range(fromRow, toRow);
+    }),
+    fetchAllPages(async (fromRow, toRow) => {
+      let query = supabase
+        .from("bills")
+        .select("tax_amount")
+        .gte("bill_date", from)
+        .lte("bill_date", to)
+        .order("id", { ascending: true });
+      if (input.storeId) query = query.eq("store_id", input.storeId);
+      return await query.range(fromRow, toRow);
+    }),
+  ]);
 
   const grossSales = round2(
-    (salesRes.data ?? []).reduce((sum, row) => sum + num(row.total_gross), 0),
+    sales.reduce((sum, row) => sum + num(row.total_gross), 0),
   );
   const commissionVat = round2(
-    (salesRes.data ?? []).reduce((sum, row) => sum + num(row.total_commission_vat), 0),
+    sales.reduce((sum, row) => sum + num(row.total_commission_vat), 0),
   );
   const billTax = round2(
-    (billsRes.data ?? []).reduce((sum, row) => sum + num(row.tax_amount), 0),
+    bills.reduce((sum, row) => sum + num(row.tax_amount), 0),
   );
 
   const vat = computeVatReturn({

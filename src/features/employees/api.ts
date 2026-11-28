@@ -1,4 +1,3 @@
-import { formatRiyadhDate } from "@/lib/riyadh-date";
 import { createClient } from "@/lib/supabase/client";
 import {
   EXPORT_LIST_CAP,
@@ -402,33 +401,17 @@ export async function listEmployeesByApprovalForExport(
 export async function approveEmployee(
   id: string,
   baseSalary: number,
-): Promise<Employee> {
+): Promise<void> {
   if (!Number.isFinite(baseSalary) || baseSalary <= 0) {
     throw new Error("invalid_salary");
   }
 
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("employees")
-    .update({
-      approval_status: "approved",
-      rejection_reason: null,
-    })
-    .eq("id", id)
-    .eq("approval_status", "pending")
-    .is("deleted_at", null)
-    .select(columns)
-    .single();
-  if (error) throw error;
-
-  const { error: salaryError } = await supabase.from("employee_salaries").insert({
-    employee_id: id,
-    base_salary: baseSalary,
-    effective_from: formatRiyadhDate(),
+  const { error } = await supabase.rpc("approve_employee_with_salary", {
+    p_employee_id: id,
+    p_base_salary: baseSalary,
   });
-  if (salaryError) throw salaryError;
-
-  return asEmployee(data as Record<string, unknown>);
+  if (error) throw error;
 }
 
 export async function rejectEmployee(
@@ -500,27 +483,32 @@ export async function updateEmployeeCards(
     baladiya_key?: string | null;
   },
 ): Promise<EmployeeCardState> {
-  const supabase = createClient();
-  const payload: Record<string, unknown> = {
-    saudi_id_expiry: input.saudi_id_expiry.trim() || null,
-    baladiya_expiry: input.baladiya_expiry.trim() || null,
+  const response = await fetch("/api/r2/replace-employee-cards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      employeeId: id,
+      saudi_id_expiry: input.saudi_id_expiry.trim() || null,
+      baladiya_expiry: input.baladiya_expiry.trim() || null,
+      ...(input.saudi_id_key !== undefined ? { saudi_id_key: input.saudi_id_key } : {}),
+      ...(input.baladiya_key !== undefined ? { baladiya_key: input.baladiya_key } : {}),
+    }),
+  });
+  const payload = (await response.json()) as {
+    card?: Omit<EmployeeCardState, "cleanup_pending">;
+    cleanupPending?: boolean;
+    error?: string;
   };
-  if (input.saudi_id_key !== undefined) payload.saudi_id_key = input.saudi_id_key;
-  if (input.baladiya_key !== undefined) payload.baladiya_key = input.baladiya_key;
-
-  const { data, error } = await supabase
-    .from("employees")
-    .update(payload)
-    .eq("id", id)
-    .is("deleted_at", null)
-    .select("saudi_id_key, saudi_id_expiry, baladiya_key, baladiya_expiry")
-    .single();
-  if (error) throw error;
+  if (!response.ok || !payload.card) {
+    throw new Error(payload.error || "Could not update employee cards");
+  }
+  const data = payload.card;
   return {
     saudi_id_key: data.saudi_id_key ? String(data.saudi_id_key) : null,
     saudi_id_expiry: data.saudi_id_expiry ? String(data.saudi_id_expiry) : null,
     baladiya_key: data.baladiya_key ? String(data.baladiya_key) : null,
     baladiya_expiry: data.baladiya_expiry ? String(data.baladiya_expiry) : null,
+    cleanup_pending: Boolean(payload.cleanupPending),
   };
 }
 

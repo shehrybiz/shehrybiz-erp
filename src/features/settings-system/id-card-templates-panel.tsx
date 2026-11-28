@@ -104,10 +104,10 @@ export function IdCardTemplatesPanel() {
           file: frontFile,
           prefix: "templates",
           entityId: next.id,
-          filename: "id-card-front.webp",
+          filename: `id-card-front-${Date.now()}.webp`,
           preset: "document",
-          previousKey: next.front_background_key,
         });
+        const previousFrontKey = next.front_background_key;
         next = await saveIdCardTemplate(
           {
             name,
@@ -116,6 +116,9 @@ export function IdCardTemplatesPanel() {
           },
           next.id,
         );
+        if (previousFrontKey && previousFrontKey !== nextFront) {
+          await deleteR2Object(previousFrontKey);
+        }
       }
 
       setTemplate(next);

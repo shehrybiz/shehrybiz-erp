@@ -58,13 +58,14 @@ function jobResponse(
   logged: { ok: true } | { ok: false; error: string },
   extra?: Record<string, unknown>,
 ) {
+  const failed = status === "error" || status === "failed";
   return NextResponse.json({
-    ok: true,
+    ok: !failed,
     job,
     status,
     detail: logged.ok ? detail : `${detail} The run was not saved to the log.`,
     ...extra,
-  });
+  }, { status: failed ? 500 : 200 });
 }
 
 /**

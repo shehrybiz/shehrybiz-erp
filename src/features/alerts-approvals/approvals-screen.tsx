@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import {
   approveEmployee,
   listEmployeesByApproval,
@@ -29,6 +29,13 @@ export function ApprovalsScreen() {
   const [selected, setSelected] = useState<Employee | null>(null);
   const [exportRows, setExportRows] = useState<Employee[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   const load = useCallback(async () => {
@@ -60,21 +67,24 @@ export function ApprovalsScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listEmployeesByApprovalForExport(tab)
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [tab, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, tab, exportTick]);
 
   const emptyLabel =
     tab === "pending"
@@ -96,26 +106,30 @@ export function ApprovalsScreen() {
         ? t.approvals.approved
         : t.approvals.rejected;
 
-  useRegisterPageExport(() => ({
-    title: `${t.admin.menu.approvals} — ${tabLabel}`,
-    filename: `approvals-${tab}`,
-    columns: [
-      { key: "code", header: t.employees.code },
-      { key: "name", header: t.employees.nameEn },
-      { key: "phone", header: t.employees.phone },
-      { key: "shop", header: t.employees.shop },
-      { key: "joining", header: t.approvals.joining },
-      { key: "reason", header: t.approvals.reason },
-    ],
-    rows: exportRows.map((row) => ({
-      code: row.employee_code,
-      name: row.name_en,
-      phone: row.phone,
-      shop: row.store?.name_en ?? "",
-      joining: row.date_of_joining,
-      reason: row.rejection_reason,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: `${t.admin.menu.approvals} — ${tabLabel}`,
+      filename: `approvals-${tab}`,
+      columns: [
+        { key: "code", header: t.employees.code },
+        { key: "name", header: t.employees.nameEn },
+        { key: "phone", header: t.employees.phone },
+        { key: "shop", header: t.employees.shop },
+        { key: "joining", header: t.approvals.joining },
+        { key: "reason", header: t.approvals.reason },
+      ],
+      rows: exportRows.map((row) => ({
+        code: row.employee_code,
+        name: row.name_en,
+        phone: row.phone,
+        shop: row.store?.name_en ?? "",
+        joining: row.date_of_joining,
+        reason: row.rejection_reason,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   return (
     <div className="space-y-4">

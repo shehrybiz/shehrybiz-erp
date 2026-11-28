@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { PhotoField } from "@/components/media/photo-field";
-import { uploadEntityImage } from "@/lib/r2/upload-client";
+import { deleteR2Object, uploadEntityImage } from "@/lib/r2/upload-client";
 import { invalidMapUrl, saveShop, archiveShop, updateShopPhoto } from "./api";
 import type { Shop, ShopInput } from "./types";
 import { useLanguage } from "@/contexts/language-context";
@@ -62,11 +62,12 @@ export function ShopFormDialog({
             file: photoFile,
             prefix: "stores",
             entityId: saved.id,
-            filename: "shop-photo.webp",
+            filename: `shop-photo-${Date.now()}.webp`,
             preset: "passport",
-            previousKey: saved.photo_key,
           });
+          const previousKey = saved.photo_key;
           saved = await updateShopPhoto(saved.id, key);
+          if (previousKey && previousKey !== key) await deleteR2Object(previousKey);
         } catch {
           setError(t.shops.photoError);
           setSaving(false);

@@ -120,14 +120,18 @@ export function resolveCronJob(request: Request, bodyJob?: string | null): CronJ
   try {
     const url = new URL(request.url);
     const fromQuery = url.searchParams.get("job")?.trim();
-    if (fromQuery && CRON_JOBS.includes(fromQuery as CronJobName)) {
-      return fromQuery as CronJobName;
+    if (fromQuery) {
+      if (CRON_JOBS.includes(fromQuery as CronJobName)) {
+        return fromQuery as CronJobName;
+      }
+      throw new Error(`Unknown cron job: ${fromQuery}`);
     }
   } catch {
-    /* ignore */
+    throw new Error("Invalid cron request URL");
   }
   if (bodyJob && CRON_JOBS.includes(bodyJob as CronJobName)) {
     return bodyJob as CronJobName;
   }
+  if (bodyJob) throw new Error(`Unknown cron job: ${bodyJob}`);
   return "keep_alive";
 }

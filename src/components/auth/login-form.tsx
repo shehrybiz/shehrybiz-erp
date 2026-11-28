@@ -89,18 +89,19 @@ export function LoginForm() {
 
       const { data: profile, error: profileError } = await supabase
         .from("user_profiles")
-        .select("role, is_active, preferred_lang")
+        .select("role, is_active, preferred_lang, deleted_at")
         .eq("id", data.user.id)
         .maybeSingle();
 
       if (profileError) {
+        await supabase.auth.signOut();
         setError("network");
         setLoading(false);
         triggerShake();
         return;
       }
 
-      if (!profile?.is_active) {
+      if (!profile?.is_active || profile.deleted_at) {
         await supabase.auth.signOut();
         setError("inactive");
         setLoading(false);

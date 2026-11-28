@@ -7,6 +7,12 @@ import { createUploadUrl } from "@/lib/r2/presign";
 import { buildObjectKey, type R2ObjectPrefix } from "@/lib/r2/types";
 import { createClient } from "@/lib/supabase/server";
 
+const ALLOWED_CONTENT_TYPES = new Set([
+  "image/webp",
+  "image/jpeg",
+  "image/png",
+]);
+
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
@@ -44,6 +50,11 @@ export async function POST(request: Request) {
       );
     }
 
+    const contentType = body.contentType?.trim().toLowerCase() || "image/webp";
+    if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
+      return NextResponse.json({ error: "Unsupported content type" }, { status: 400 });
+    }
+
     const authz = await authorizeR2ObjectKey(
       supabase,
       profile,
@@ -56,7 +67,7 @@ export async function POST(request: Request) {
 
     const result = await createUploadUrl(
       objectKey,
-      body.contentType || "image/webp",
+      contentType,
     );
     return NextResponse.json(result);
   } catch (error) {

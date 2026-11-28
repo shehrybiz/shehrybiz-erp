@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { PhotoField } from "@/components/media/photo-field";
 import { useLanguage } from "@/contexts/language-context";
-import { uploadEntityImage } from "@/lib/r2/upload-client";
+import { deleteR2Object, uploadEntityImage } from "@/lib/r2/upload-client";
 import { getInstitutionSettings, saveInstitutionSettings } from "./api";
 import type { InstitutionSettings } from "./types";
 
@@ -96,10 +96,10 @@ export function InstitutionPanel() {
           file: logoFile,
           prefix: "templates",
           entityId: savedRow.id,
-          filename: "logo.webp",
+          filename: `logo-${Date.now()}.webp`,
           preset: "document",
-          previousKey: savedRow.logo_key,
         });
+        const previousLogoKey = savedRow.logo_key;
         savedRow = await saveInstitutionSettings(
           {
             company_name_en: nameEn,
@@ -117,6 +117,9 @@ export function InstitutionPanel() {
           },
           savedRow.id,
         );
+        if (previousLogoKey && previousLogoKey !== logoKey) {
+          await deleteR2Object(previousLogoKey);
+        }
       }
 
       setRow(savedRow);

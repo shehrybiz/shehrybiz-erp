@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus, Tags, Wallet } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { LabelsDialog } from "@/features/printing/labels-dialog";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { listEmployees, listEmployeesForExport, listShopOptions } from "./api";
@@ -21,6 +21,13 @@ export function EmployeesScreen() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [exportRows, setExportRows] = useState<Employee[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [shops, setShops] = useState<ShopOption[]>([]);
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
@@ -91,6 +98,7 @@ export function EmployeesScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listEmployeesForExport({
       q: query,
       employment_status: statusFilter,
@@ -100,39 +108,45 @@ export function EmployeesScreen() {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [query, statusFilter, storeFilter, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, query, statusFilter, storeFilter, exportTick]);
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.employees,
-    filename: "employees",
-    columns: [
-      { key: "code", header: t.employees.code },
-      { key: "name", header: t.employees.nameEn },
-      { key: "phone", header: t.employees.phone },
-      { key: "email", header: t.employees.email },
-      { key: "job", header: t.employees.job },
-      { key: "shop", header: t.employees.shop },
-      { key: "status", header: t.employees.status },
-    ],
-    rows: exportRows.map((row) => ({
-      code: row.employee_code,
-      name: row.name_en,
-      phone: row.phone,
-      email: row.email,
-      job: row.job_position,
-      shop: row.store?.name_en ?? "",
-      status: row.employment_status,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.employees,
+      filename: "employees",
+      columns: [
+        { key: "code", header: t.employees.code },
+        { key: "name", header: t.employees.nameEn },
+        { key: "phone", header: t.employees.phone },
+        { key: "email", header: t.employees.email },
+        { key: "job", header: t.employees.job },
+        { key: "shop", header: t.employees.shop },
+        { key: "status", header: t.employees.status },
+      ],
+      rows: exportRows.map((row) => ({
+        code: row.employee_code,
+        name: row.name_en,
+        phone: row.phone,
+        email: row.email,
+        job: row.job_position,
+        shop: row.store?.name_en ?? "",
+        status: row.employment_status,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   const hasFilters = Boolean(query.trim() || statusFilter || storeFilter);
 

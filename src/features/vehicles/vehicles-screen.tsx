@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import {
   listDriverOptions,
@@ -21,6 +21,13 @@ export function VehiclesScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [exportRows, setExportRows] = useState<Vehicle[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [shops, setShops] = useState<ShopRef[]>([]);
   const [drivers, setDrivers] = useState<DriverRef[]>([]);
   const [queryInput, setQueryInput] = useState("");
@@ -29,6 +36,7 @@ export function VehiclesScreen() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Vehicle | "new" | null>(null);
   const [archive, setArchive] = useState<Vehicle | null>(null);
   const [exportTick, setExportTick] = useState(0);
@@ -50,12 +58,12 @@ export function VehiclesScreen() {
         setDrivers(driverRows);
       })
       .catch(() => {
-        /* form selects stay empty */
+        if (active) setOptionsError(t.vehicles.optionsLoadError);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [t.vehicles.optionsLoadError]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,51 +94,63 @@ export function VehiclesScreen() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listVehiclesForExport({ q: query })
       .then((result) => {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [query, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, query, exportTick]);
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.vehicles,
-    filename: "vehicles",
-    columns: [
-      { key: "plate", header: t.vehicles.plateEn },
-      { key: "model", header: t.vehicles.model },
-      { key: "chassis", header: t.vehicles.chassis },
-      { key: "shop", header: t.vehicles.shop },
-      { key: "driver", header: t.vehicles.driver },
-      { key: "istimara", header: t.vehicles.istimara },
-      { key: "insurance", header: t.vehicles.insurance },
-      { key: "status", header: t.vehicles.status },
-    ],
-    rows: exportRows.map((row) => ({
-      plate: row.plate_en,
-      model: row.model,
-      chassis: row.chassis_no,
-      shop: row.store?.name_en ?? "",
-      driver: row.driver?.name_en ?? "",
-      istimara: row.istimara_expiry,
-      insurance: row.insurance_expiry,
-      status: row.status,
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.vehicles,
+      filename: "vehicles",
+      columns: [
+        { key: "plate", header: t.vehicles.plateEn },
+        { key: "model", header: t.vehicles.model },
+        { key: "chassis", header: t.vehicles.chassis },
+        { key: "shop", header: t.vehicles.shop },
+        { key: "driver", header: t.vehicles.driver },
+        { key: "istimara", header: t.vehicles.istimara },
+        { key: "insurance", header: t.vehicles.insurance },
+        { key: "status", header: t.vehicles.status },
+      ],
+      rows: exportRows.map((row) => ({
+        plate: row.plate_en,
+        model: row.model,
+        chassis: row.chassis_no,
+        shop: row.store?.name_en ?? "",
+        driver: row.driver?.name_en ?? "",
+        istimara: row.istimara_expiry,
+        insurance: row.insurance_expiry,
+        status: row.status,
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   const hasFilters = Boolean(query.trim());
 
   return (
     <div className="space-y-4">
+      {optionsError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {optionsError}
+        </p>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input
           value={queryInput}

@@ -10,16 +10,20 @@ export function LogoutButton({ className }: { className?: string }) {
   const { t } = useLanguage();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
 
   async function onLogout() {
     if (loading) return;
     setLoading(true);
+    setError(false);
     try {
       const supabase = createClient();
-      await supabase.auth.signOut();
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
       router.replace("/login");
       router.refresh();
     } catch {
+      setError(true);
       setLoading(false);
     }
   }
@@ -34,7 +38,7 @@ export function LogoutButton({ className }: { className?: string }) {
         className,
       )}
     >
-      {loading ? t.common.loading : t.common.logout}
+      {loading ? t.common.loading : error ? t.common.logoutError : t.common.logout}
     </button>
   );
 }

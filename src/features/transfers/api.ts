@@ -73,6 +73,19 @@ export async function listStoreEmployees(storeId: string): Promise<TransferEmplo
   return (data ?? []) as TransferEmployee[];
 }
 
+export async function listStatusEmployees(storeId: string): Promise<TransferEmployee[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("employees")
+    .select("id, employee_code, name_en, name_ar, store_id, employment_status")
+    .eq("store_id", storeId)
+    .in("employment_status", ["active", "inactive", "terminated"])
+    .is("deleted_at", null)
+    .order("name_en", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as TransferEmployee[];
+}
+
 export async function listTransfersForStore(storeId: string): Promise<EmployeeTransfer[]> {
   const supabase = createClient();
   const { data, error } = await supabase

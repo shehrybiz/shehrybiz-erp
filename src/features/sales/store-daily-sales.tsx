@@ -62,7 +62,7 @@ export function StoreDailySales() {
     if (!shop || locked) return;
     const parsed = parseAmounts(amounts, methods);
     if (!parsed) {
-      setError(t.sales.saveError);
+      setError(t.sales.amountRequired);
       return;
     }
     setSaving(true);

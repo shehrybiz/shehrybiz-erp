@@ -49,7 +49,6 @@ export async function uploadEntityImage(options: {
   entityId: string;
   filename?: string;
   preset?: WebpPreset;
-  previousKey?: string | null;
 }): Promise<string> {
   const preset = options.preset ?? "passport";
   const blob = alreadyCompressed(options.file, preset)
@@ -65,14 +64,6 @@ export async function uploadEntityImage(options: {
     body: blob,
   });
   if (!put.ok) throw new Error("R2 PUT failed");
-
-  if (options.previousKey && options.previousKey !== objectKey) {
-    try {
-      await deleteR2Object(options.previousKey);
-    } catch {
-      // Non-fatal: new key is already stored; old object can be cleaned later.
-    }
-  }
 
   return objectKey;
 }

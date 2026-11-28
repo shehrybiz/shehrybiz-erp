@@ -5,7 +5,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { PrivateR2Image } from "@/components/media/private-r2-image";
 import { useLanguage } from "@/contexts/language-context";
-import { useRegisterPageExport } from "@/features/printing/export-context";
+import { useExportLoadState, useRegisterPageExport } from "@/features/printing/export-context";
 import { EXPORT_LIST_CAP } from "@/lib/list-page";
 import { deleteExpense, listExpenses, listExpensesForExport, listShops } from "./api";
 import { money } from "./calc";
@@ -31,6 +31,13 @@ export function AdminExpenses() {
   const [deleting, setDeleting] = useState(false);
   const [exportRows, setExportRows] = useState<Expense[]>([]);
   const [exportTruncated, setExportTruncated] = useState(false);
+  const {
+    ready: exportReady,
+    error: exportError,
+    begin: beginExportLoad,
+    loaded: markExportLoaded,
+    fail: markExportFailed,
+  } = useExportLoadState();
   const [exportTick, setExportTick] = useState(0);
 
   useEffect(() => {
@@ -90,6 +97,7 @@ export function AdminExpenses() {
 
   useEffect(() => {
     let active = true;
+    beginExportLoad();
     listExpensesForExport({
       storeId: storeFilter || undefined,
       fromDate: fromDate || undefined,
@@ -100,41 +108,47 @@ export function AdminExpenses() {
         if (!active) return;
         setExportRows(result.rows);
         setExportTruncated(result.truncated);
+        markExportLoaded();
       })
       .catch(() => {
         if (!active) return;
         setExportRows([]);
         setExportTruncated(false);
+        markExportFailed();
       });
     return () => {
       active = false;
     };
-  }, [storeFilter, fromDate, toDate, query, exportTick]);
+  }, [beginExportLoad, markExportFailed, markExportLoaded, storeFilter, fromDate, toDate, query, exportTick]);
 
   const hasFilters = Boolean(
     query.trim() || storeFilter || fromDate || toDate,
   );
 
-  useRegisterPageExport(() => ({
-    title: t.admin.menu.expenses,
-    filename: "expenses",
-    columns: [
-      { key: "date", header: t.expenses.date },
-      { key: "shop", header: t.expenses.shop },
-      { key: "category", header: t.expenses.category },
-      { key: "method", header: t.expenses.method },
-      { key: "amount", header: t.expenses.amount },
-      { key: "notes", header: t.expenses.notes },
-    ],
-    rows: exportRows.map((row) => ({
-      date: row.expense_date,
-      shop: row.store?.name_en ?? "",
-      category: categoryLabel(row.category, t.expenses),
-      method: row.payment_method ? methodLabel(row.payment_method as ExpenseMethod, t.expenses) : "",
-      amount: money(row.amount),
-      notes: row.notes ?? "",
-    })),
-  }));
+  useRegisterPageExport(
+    () => exportReady ? ({
+      title: t.admin.menu.expenses,
+      filename: "expenses",
+      columns: [
+        { key: "date", header: t.expenses.date },
+        { key: "shop", header: t.expenses.shop },
+        { key: "category", header: t.expenses.category },
+        { key: "method", header: t.expenses.method },
+        { key: "amount", header: t.expenses.amount },
+        { key: "notes", header: t.expenses.notes },
+      ],
+      rows: exportRows.map((row) => ({
+        date: row.expense_date,
+        shop: row.store?.name_en ?? "",
+        category: categoryLabel(row.category, t.expenses),
+        method: row.payment_method ? methodLabel(row.payment_method as ExpenseMethod, t.expenses) : "",
+        amount: money(row.amount),
+        notes: row.notes ?? "",
+      })),
+    }) : null,
+    undefined,
+    () => exportError,
+  );
 
   async function confirmDelete() {
     if (!deleteTarget) return;
