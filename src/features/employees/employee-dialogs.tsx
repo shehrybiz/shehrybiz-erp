@@ -369,22 +369,35 @@ export function EmployeeFormDialog({
             />
             {t.employees.external}
           </label>
-          {external && (
-            <div className="space-y-3">
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-slate-700">{t.employees.employer}</span>
-                <input value={employer} onChange={(event) => setEmployer(event.target.value)} className={fieldClass} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-slate-700">{t.employees.employerPhone}</span>
-                <input value={employerPhone} onChange={(event) => setEmployerPhone(event.target.value)} className={fieldClass} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-slate-700">{t.employees.careOf}</span>
-                <input value={careOf} onChange={(event) => setCareOf(event.target.value)} className={fieldClass} />
-              </label>
-            </div>
-          )}
+          <div className="space-y-3">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">{t.employees.employer}</span>
+              <input
+                value={employer}
+                onChange={(event) => setEmployer(event.target.value)}
+                disabled={!external}
+                className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-50`}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">{t.employees.employerPhone}</span>
+              <input
+                value={employerPhone}
+                onChange={(event) => setEmployerPhone(event.target.value)}
+                disabled={!external}
+                className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-50`}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">{t.employees.careOf}</span>
+              <input
+                value={careOf}
+                onChange={(event) => setCareOf(event.target.value)}
+                disabled={!external}
+                className={`${fieldClass} disabled:cursor-not-allowed disabled:bg-slate-50`}
+              />
+            </label>
+          </div>
         </div>
         {error && (
           <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

@@ -13,6 +13,7 @@ export function UsersScreen() {
   const { t, dir } = useLanguage();
   const [users, setUsers] = useState<AppUser[]>([]);
   const [shops, setShops] = useState<SettingsShopRef[]>([]);
+  const [shopLoadFailed, setShopLoadFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,17 +32,23 @@ export function UsersScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listUsers(), listShopsForUsers()])
-      .then(([userRows, shopRows]) => {
+    Promise.allSettled([listUsers(), listShopsForUsers()])
+      .then(([usersResult, shopsResult]) => {
         if (!active) return;
-        setUsers(userRows);
-        setShops(shopRows);
-      })
-      .catch(() => {
-        if (active) setError(t.settings.loadError);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (usersResult.status === "fulfilled") {
+          setUsers(usersResult.value);
+          setError(null);
+        } else {
+          setError(t.settings.loadError);
+        }
+        if (shopsResult.status === "fulfilled") {
+          setShops(shopsResult.value);
+          setShopLoadFailed(false);
+        } else {
+          setShops([]);
+          setShopLoadFailed(true);
+        }
+        setLoading(false);
       });
     return () => {
       active = false;
@@ -143,6 +150,12 @@ export function UsersScreen() {
         </p>
       )}
 
+      {shopLoadFailed && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {t.settings.shopLoadError}
+        </p>
+      )}
+
       {exportTruncated ? (
         <p className="text-sm text-amber-700">
           {t.common.exportTruncated.replace("{n}", String(EXPORT_LIST_CAP))}
@@ -208,6 +221,7 @@ export function UsersScreen() {
         <UserFormDialog
           user={editor === "new" ? null : editor}
           shops={shops}
+          shopLoadFailed={shopLoadFailed}
           onClose={() => setEditor(null)}
           onSaved={(saved) => {
             setUsers((current) => {

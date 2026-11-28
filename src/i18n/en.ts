@@ -925,6 +925,7 @@ const en = {
     empty: "No users yet.",
     emptySearch: "No users match this search.",
     loadError: "Could not load users.",
+    shopLoadError: "Could not load shops. Refresh the page and try again.",
     createError: "Could not create this user.",
     saveError: "Could not save this user.",
     profileUpdatedPasswordFailed: "Profile was updated, but the password was not: {error}",

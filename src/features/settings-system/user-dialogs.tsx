@@ -16,11 +16,13 @@ function shopLabel(shop: SettingsShopRef): string {
 export function UserFormDialog({
   user,
   shops,
+  shopLoadFailed,
   onClose,
   onSaved,
 }: {
   user: AppUser | null;
   shops: SettingsShopRef[];
+  shopLoadFailed: boolean;
   onClose: () => void;
   onSaved: (user: AppUser) => void;
 }) {
@@ -123,6 +125,11 @@ export function UserFormDialog({
         <h2 className="text-lg font-semibold text-slate-900">
           {user ? t.settings.editUser : t.settings.addUser}
         </h2>
+        {shopLoadFailed ? (
+          <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {t.settings.shopLoadError}
+          </p>
+        ) : null}
         <div className="mt-4 space-y-4">
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">{t.settings.fullName}</span>

@@ -926,6 +926,7 @@ const ar: Dictionary = {
     empty: "لا يوجد مستخدمون بعد.",
     emptySearch: "لا يوجد مستخدمون مطابقون لهذا البحث.",
     loadError: "تعذر تحميل المستخدمين.",
+    shopLoadError: "تعذر تحميل المحلات. حدّث الصفحة ثم حاول مرة أخرى.",
     createError: "تعذر إنشاء هذا المستخدم.",
     saveError: "تعذر حفظ هذا المستخدم.",
     profileUpdatedPasswordFailed: "تم تحديث الملف، لكن تعذر تحديث كلمة المرور: {error}",
